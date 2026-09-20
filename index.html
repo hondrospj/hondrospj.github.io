@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="PJ Hondros is a coastal researcher, geospatial product builder, and Vice President of ShorelySafe, focused on turning coastal data into practical public tools."
+    />
+    <meta name="theme-color" content="#061826" />
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <title>PJ Hondros — Coastal Research & Resilience</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" data-header>
+      <a class="wordmark" href="#top" aria-label="PJ Hondros, back to top">
+        <span class="wordmark-mark" aria-hidden="true">PH</span>
+        <span>PJ Hondros</span>
+      </a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+        <span></span><span></span>
+        <span class="sr-only">Toggle navigation</span>
+      </button>
+      <nav id="site-nav" class="site-nav" aria-label="Primary navigation">
+        <a href="#experience">Experience</a>
+        <a href="#research">Research</a>
+        <a href="#inventions">Inventions</a>
+        <a class="nav-cta" href="#connect">Connect <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" aria-labelledby="hero-title">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-copy reveal">
+          <p class="eyebrow"><span></span> North Wildwood, New Jersey</p>
+          <h1 id="hero-title">Science for the places where <em>land meets water.</em></h1>
+          <p class="hero-deck">
+            I’m PJ Hondros—a coastal researcher, geospatial product builder, and Vice President of
+            ShorelySafe. I study how shorelines change, how communities flood, and how better tools
+            can turn complex data into confident action.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#inventions">Explore my work <span aria-hidden="true">↓</span></a>
+            <a class="button button-ghost" href="https://github.com/hondrospj" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+
+        <div class="hero-visual reveal" data-delay="1">
+          <div class="portrait-frame">
+            <img
+              src="assets/pj-hondros.webp"
+              alt="Portrait of PJ Hondros"
+              width="640"
+              height="640"
+            />
+            <div class="portrait-data" aria-hidden="true">
+              <span>39.0008° N</span>
+              <span>74.7998° W</span>
+            </div>
+          </div>
+          <div class="gauge-card" aria-label="A visual summary of PJ Hondros's coastal work">
+            <div class="gauge-head">
+              <span>FIELD / DIGITAL</span>
+              <span class="live-dot">CONNECTED</span>
+            </div>
+            <svg class="tide-plot" viewBox="0 0 420 132" role="img" aria-label="Stylized tide line connecting field data to public decisions">
+              <defs>
+                <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#32d9e6" stop-opacity=".38" />
+                  <stop offset="1" stop-color="#32d9e6" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <path class="plot-grid" d="M0 22H420M0 66H420M0 110H420" />
+              <path fill="url(#area)" d="M0 103C44 98 60 81 94 84c44 4 51-51 96-48 45 2 43 55 88 53 52-2 54-58 91-52 26 4 34 27 51 33v62H0Z" />
+              <path class="plot-line" d="M0 103C44 98 60 81 94 84c44 4 51-51 96-48 45 2 43 55 88 53 52-2 54-58 91-52 26 4 34 27 51 33" />
+              <circle cx="369" cy="37" r="5" />
+            </svg>
+            <div class="gauge-foot">
+              <span>Observe</span><span>Model</span><span>Communicate</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-index" aria-label="Portfolio focus areas">
+          <span>01 / Coastal processes</span>
+          <span>02 / Flood intelligence</span>
+          <span>03 / Public resilience</span>
+        </div>
+      </section>
+
+      <section class="manifesto section-pad" aria-labelledby="manifesto-title">
+        <div class="section-label reveal">01 — Point of view</div>
+        <div class="manifesto-copy reveal">
+          <h2 id="manifesto-title">The coast is not a line on a map. It is a living system—and a daily decision.</h2>
+          <p>
+            My work moves between beach profiles, sediment, tides, code, and community questions.
+            I’m interested in the full chain: observing change in the field, finding the signal in
+            the data, and building an interface that makes the result useful to someone deciding
+            where to park, how to prepare, or what to protect.
+          </p>
+        </div>
+      </section>
+
+      <section class="experience section-pad" id="experience" aria-labelledby="experience-title">
+        <div class="section-intro reveal">
+          <div class="section-label">02 — Experience</div>
+          <h2 id="experience-title">From field measurements to municipal decisions.</h2>
+        </div>
+
+        <div class="timeline">
+          <article class="timeline-item reveal">
+            <div class="timeline-date">Now</div>
+            <div class="timeline-marker"><span></span></div>
+            <div class="timeline-content">
+              <div class="role-row">
+                <h3>Vice President</h3>
+                <span>ShorelySafe®</span>
+              </div>
+              <p>
+                I help lead a shore-focused weather and flood-intelligence program for municipalities,
+                emergency managers, residents, and visitors. My focus is the product layer: translating
+                coastal observations and forecasts into street-level tools people can actually use.
+              </p>
+              <ul class="tag-list" aria-label="ShorelySafe skills">
+                <li>Product strategy</li><li>Flood visualization</li><li>Public outreach</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="timeline-item reveal">
+            <div class="timeline-date">Research</div>
+            <div class="timeline-marker"><span></span></div>
+            <div class="timeline-content">
+              <div class="role-row">
+                <h3>Research Assistant</h3>
+                <span>Coastal Research Center</span>
+              </div>
+              <p>
+                At Stockton University’s Coastal Research Center, I’ve worked where long-term coastal
+                monitoring meets public service—collecting beach profiles, analyzing sediment, and
+                managing the data used to understand shoreline change across New Jersey.
+              </p>
+              <ul class="tag-list" aria-label="Coastal Research Center skills">
+                <li>Beach surveying</li><li>Sediment analysis</li><li>Coastal data</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="timeline-item reveal">
+            <div class="timeline-date">Fieldwork</div>
+            <div class="timeline-marker"><span></span></div>
+            <div class="timeline-content">
+              <div class="role-row">
+                <h3>Marine field experience</h3>
+                <span>Stockton Marine Field Station</span>
+              </div>
+              <p>
+                The Marine Field Station is where my research became tangible: estuary and nearshore
+                work supported by vessels, survey equipment, laboratories, and the logistics required
+                to collect reliable coastal observations in changing conditions.
+              </p>
+              <ul class="tag-list" aria-label="Marine Field Station skills">
+                <li>Field operations</li><li>Marine instrumentation</li><li>Applied science</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <aside class="education-note reveal" aria-label="Education">
+          <span class="note-kicker">Education log</span>
+          <p><strong>B.S., Environmental Science</strong> · Stockton University</p>
+          <p><strong>M.S., Coastal Zone Management</strong> · In progress</p>
+        </aside>
+      </section>
+
+      <section class="research section-pad" id="research" aria-labelledby="research-title">
+        <div class="section-intro reveal">
+          <div class="section-label">03 — Research interests</div>
+          <h2 id="research-title">Six questions, one coastline.</h2>
+          <p>Select a field to see the question behind it.</p>
+        </div>
+
+        <div class="research-workbench reveal">
+          <div class="research-tabs" role="tablist" aria-label="Research interests">
+            <button role="tab" aria-selected="true" aria-controls="research-panel" id="tab-flooding" data-topic="flooding">
+              <span>01</span> Coastal flooding
+            </button>
+            <button role="tab" aria-selected="false" aria-controls="research-panel" id="tab-shoreline" data-topic="shoreline">
+              <span>02</span> Shoreline change
+            </button>
+            <button role="tab" aria-selected="false" aria-controls="research-panel" id="tab-sediment" data-topic="sediment">
+              <span>03</span> Sediment movement
+            </button>
+            <button role="tab" aria-selected="false" aria-controls="research-panel" id="tab-geospatial" data-topic="geospatial">
+              <span>04</span> Geospatial tools
+            </button>
+            <button role="tab" aria-selected="false" aria-controls="research-panel" id="tab-habitat" data-topic="habitat">
+              <span>05</span> Back-bay habitat
+            </button>
+            <button role="tab" aria-selected="false" aria-controls="research-panel" id="tab-communication" data-topic="communication">
+              <span>06</span> Risk communication
+            </button>
+          </div>
+          <div class="research-panel" id="research-panel" role="tabpanel" tabindex="0" aria-labelledby="tab-flooding">
+            <div>
+              <span class="panel-code" data-panel-code>RF.01 / WATER LEVEL</span>
+              <h3 data-panel-title>When does water become disruption?</h3>
+              <p data-panel-copy>
+                I study the local thresholds where high tide, surge, waves, rainfall, and drainage
+                combine to turn a forecast number into flooded streets and real consequences.
+              </p>
+            </div>
+            <div class="panel-diagram" aria-hidden="true">
+              <span class="datum datum-a">MHHW</span>
+              <span class="datum datum-b">IMPACT</span>
+              <span class="datum datum-c">STREET</span>
+              <div class="water-fill"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="inventions section-pad" id="inventions" aria-labelledby="inventions-title">
+        <div class="section-intro reveal">
+          <div class="section-label">04 — Inventions & tools</div>
+          <h2 id="inventions-title">Research becomes useful when people can act on it.</h2>
+          <p>
+            These products turn environmental data into legible, local decision support—from the next
+            tide cycle to the next century.
+          </p>
+        </div>
+
+        <div class="project-grid">
+          <article class="project-card project-featured reveal">
+            <div class="project-meta"><span>01</span><span>Forecast intelligence</span></div>
+            <div class="project-copy">
+              <h3>ShorelySafe Flood Mapper</h3>
+              <p>
+                A proprietary, mobile-friendly map built to show weather-driven tidal flooding at the
+                street scale—hour by hour, up to 72 hours ahead, with expected water depth and a
+                historical archive for context.
+              </p>
+            </div>
+            <div class="map-motif" aria-hidden="true">
+              <svg viewBox="0 0 560 260">
+                <path class="map-road" d="M-20 205C82 174 129 205 210 146s153-25 205-69 101-30 171-76" />
+                <path class="map-road minor" d="M17 35c95 28 132 75 210 77s135-52 209-24 88 87 150 95" />
+                <path class="map-road minor" d="M127-20c6 76-17 118 24 165s31 83 31 135" />
+                <path class="flood-zone" d="M-10 258V175c66-9 91-58 164-39 72 18 90 75 170 53 74-20 112-82 246-63v132Z" />
+                <circle cx="326" cy="188" r="8" />
+                <circle cx="210" cy="146" r="5" />
+              </svg>
+              <div class="map-label"><span></span> Forecast flood extent</div>
+            </div>
+            <a class="project-link" href="https://cupajoe.live/shorely-safe/" target="_blank" rel="noreferrer">View ShorelySafe <span aria-hidden="true">↗</span></a>
+          </article>
+
+          <article class="project-card reveal">
+            <div class="project-meta"><span>02</span><span>Data storytelling</span></div>
+            <div class="project-copy">
+              <h3>Coastal Flooding Dashboard</h3>
+              <p>
+                A public interface for live and forecast water levels, flood categories, event duration,
+                historical analogs, flood climatology, and sea-level scenarios—bringing NOAA and USGS
+                data into one readable local view.
+              </p>
+            </div>
+            <a class="project-link" href="https://cupajoe.live/shorelysafe-past-and-forecast-tidal-flooding-tools/" target="_blank" rel="noreferrer">Read about the platform <span aria-hidden="true">↗</span></a>
+          </article>
+
+          <article class="project-card reveal">
+            <div class="project-meta"><span>03</span><span>Exposure analysis</span></div>
+            <div class="project-copy">
+              <h3>Roads at Risk</h3>
+              <p>
+                A family of municipal applications combining road cross-sections, elevation, flood
+                history, and projected flood days so future exposure can be understood block by block.
+              </p>
+            </div>
+            <a class="project-link" href="https://github.com/hondrospj?tab=repositories&q=roads-at-risk" target="_blank" rel="noreferrer">Explore the repositories <span aria-hidden="true">↗</span></a>
+          </article>
+
+          <article class="project-card reveal">
+            <div class="project-meta"><span>04</span><span>Research workflow</span></div>
+            <div class="project-copy">
+              <h3>Littora Shoreline Studio</h3>
+              <p>
+                A browser-based workspace for digitizing shorelines from GeoTIFF imagery and exporting
+                the results as KMZ or shapefiles—moving a specialist GIS task into a focused web tool.
+              </p>
+            </div>
+            <a class="project-link" href="https://github.com/hondrospj/littora-shoreline-studio" target="_blank" rel="noreferrer">View the project <span aria-hidden="true">↗</span></a>
+          </article>
+        </div>
+
+        <div class="ip-note reveal">
+          <div>
+            <span class="note-kicker">A precise note on patents & IP</span>
+            <h3>Invention is the work. Protection is the legal layer.</h3>
+          </div>
+          <p>
+            ShorelySafe® is presented publicly as a protected brand, and the Flood Mapper and Flood
+            Dashboard as proprietary technology. Patents protect qualifying inventions; trademarks
+            protect brand identifiers; copyright and trade-secret practices can protect software and
+            methods. I have not listed a patent number because no filing or grant could be verified in
+            the public sources reviewed for this portfolio.
+          </p>
+        </div>
+      </section>
+
+      <section class="principles section-pad" aria-labelledby="principles-title">
+        <div class="section-intro reveal">
+          <div class="section-label">05 — Working principles</div>
+          <h2 id="principles-title">How I approach the coast.</h2>
+        </div>
+        <div class="principle-grid">
+          <article class="reveal">
+            <span>01</span>
+            <h3>Start at the shoreline.</h3>
+            <p>Good models begin with reliable observations, field context, and respect for local variability.</p>
+          </article>
+          <article class="reveal">
+            <span>02</span>
+            <h3>Design for a decision.</h3>
+            <p>A chart is only successful when its reader knows what the information means and what to do next.</p>
+          </article>
+          <article class="reveal">
+            <span>03</span>
+            <h3>Work at human scale.</h3>
+            <p>County forecasts matter. So do the next tide, the next street, and the car in the driveway.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="connect section-pad" id="connect" aria-labelledby="connect-title">
+        <div class="connect-copy reveal">
+          <div class="section-label">06 — Connect</div>
+          <h2 id="connect-title">Let’s make coastal information more local, more legible, and more useful.</h2>
+        </div>
+        <div class="connect-links reveal">
+          <a href="https://www.linkedin.com/in/pj-hondros-38016833b" target="_blank" rel="noreferrer">
+            <span>LinkedIn</span><span aria-hidden="true">↗</span>
+          </a>
+          <a href="https://github.com/hondrospj" target="_blank" rel="noreferrer">
+            <span>GitHub</span><span aria-hidden="true">↗</span>
+          </a>
+          <a href="https://cupajoe.live/shorely-safe/" target="_blank" rel="noreferrer">
+            <span>ShorelySafe</span><span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div>
+        <span class="wordmark-mark" aria-hidden="true">PH</span>
+        <p>PJ Hondros · Coastal research, tools & resilience</p>
+      </div>
+      <details>
+        <summary>Research & source notes</summary>
+        <p>
+          Portfolio facts were cross-checked against
+          <a href="https://cupajoe.live/about/" target="_blank" rel="noreferrer">ShorelySafe’s team profile</a>,
+          <a href="https://www.stockton.edu/marine/" target="_blank" rel="noreferrer">Stockton’s Marine Field Station</a>,
+          <a href="https://stockton.edu/sciences-math/coastal-research-center.html" target="_blank" rel="noreferrer">the Coastal Research Center</a>,
+          and <a href="https://github.com/hondrospj" target="_blank" rel="noreferrer">public GitHub projects</a>.
+        </p>
+      </details>
+      <p>Built for a changing coast. <span data-year></span></p>
+    </footer>
+
+    <script src="script.js"></script>
+  </body>
+</html>
