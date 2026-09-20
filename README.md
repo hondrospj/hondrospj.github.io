@@ -5,10 +5,10 @@ A responsive, accessible portfolio focused on coastal research, field experience
 ## Highlights
 
 - Single-page static site designed for GitHub Pages
+- Traditional, approachable personal-site layout
 - Responsive navigation and mobile layout
-- Interactive, keyboard-accessible research-interest explorer
-- Reduced-motion support and semantic HTML
-- Source notes for externally verifiable professional claims
+- Accessible, semantic HTML with reduced-motion support
+- Experience, research interests, inventions, and intellectual-property context
 
 ## Local preview
 
