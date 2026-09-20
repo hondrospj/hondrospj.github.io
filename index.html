@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&amp;family=Merriweather:wght@400;700&amp;display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&amp;family=Source+Sans+3:wght@400;500;600&amp;display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css" />
     <title>PJ Hondros | Coastal Research &amp; Resilience</title>
   </head>
@@ -17,7 +17,7 @@
 
     <header class="site-header" id="top">
       <div class="header-inner">
-        <a class="logo" href="#top" aria-label="PJ Hondros home"><span>PJ</span> HONDROS</a>
+        <a class="logo" href="#top" aria-label="PJ Hondros home">PJ HONDROS</a>
         <button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav">
           <span class="menu-lines" aria-hidden="true"></span>
           <span class="sr-only">Open navigation</span>
@@ -34,42 +34,40 @@
 
     <main id="main">
       <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-inner">
-          <div class="hero-copy">
-            <p class="overline">Coastal scientist &amp; environmental researcher</p>
-            <h1 id="hero-title">Helping coastal communities understand what comes next.</h1>
-            <p>
-              I’m PJ Hondros, Vice President of ShorelySafe. My work combines field research,
-              coastal data, and practical technology to make flooding and shoreline change easier
-              to understand.
-            </p>
-            <div class="hero-actions">
-              <a class="button button-primary" href="#about">Learn more about me</a>
-              <a class="button button-outline" href="#contact">Get in touch</a>
-            </div>
-          </div>
-          <div class="hero-photo">
-            <img src="assets/pj-hondros-portrait.jpg" alt="PJ Hondros" width="930" height="1400" />
-          </div>
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div class="hero-copy">
+          <p class="overline">Research · Technology · Resilience</p>
+          <h1 id="hero-title">Coastal science for real-world decisions</h1>
+          <p>Field research and practical tools for stronger shore communities.</p>
+          <a class="button button-light" href="#about">Discover my work</a>
         </div>
+        <p class="photo-credit">South Jersey coast · ShorelySafe</p>
       </section>
 
-      <section class="intro section" id="about">
-        <div class="narrow centered">
-          <p class="section-kicker">About me</p>
-          <h2>Science that serves the shoreline</h2>
-          <p class="lead">
-            I am an environmental scientist and coastal researcher based in New Jersey. I enjoy
-            working at the point where field science, mapping, and public service meet—whether that
-            means measuring a changing beach, organizing years of coastal observations, or helping
-            a resident understand when their street may flood.
-          </p>
-          <p>
-            I earned my B.S. in Environmental Science from Stockton University and am pursuing an
-            M.S. in Coastal Zone Management. Today, I help lead ShorelySafe while continuing to
-            build on the field and research experience I gained at Stockton’s Coastal Research
-            Center and Marine Field Station.
-          </p>
+      <section class="about section" id="about">
+        <div class="container about-grid">
+          <div class="about-photo">
+            <img src="assets/pj-hondros-portrait.jpg" alt="PJ Hondros" width="930" height="1400" />
+          </div>
+          <div class="about-copy">
+            <p class="section-kicker">About me</p>
+            <h2>Hello, I’m PJ.</h2>
+            <span class="heading-rule" aria-hidden="true"></span>
+            <p class="lead">
+              I am an environmental scientist and coastal researcher based in New Jersey. I work
+              where field science, mapping, and public service meet.
+            </p>
+            <p>
+              That may mean measuring a changing beach, organizing years of coastal observations,
+              or helping a resident understand when their street may flood. Today, I help lead
+              ShorelySafe while building on the field experience I gained at Stockton’s Coastal
+              Research Center and Marine Field Station.
+            </p>
+            <div class="education-line">
+              <p><strong>B.S.</strong> Environmental Science</p>
+              <p><strong>M.S.</strong> Coastal Zone Management · In progress</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -99,9 +97,9 @@
         </div>
       </section>
 
-      <section class="experience section" id="experience" aria-labelledby="experience-title">
+      <section class="experience section section-soft" id="experience" aria-labelledby="experience-title">
         <div class="container">
-          <div class="section-heading">
+          <div class="section-heading centered">
             <p class="section-kicker">Experience</p>
             <h2 id="experience-title">A career shaped by the coast</h2>
           </div>
@@ -149,7 +147,7 @@
         </div>
       </section>
 
-      <section class="projects section" id="projects" aria-labelledby="projects-title">
+      <section class="projects section section-soft" id="projects" aria-labelledby="projects-title">
         <div class="container">
           <div class="section-heading centered">
             <p class="section-kicker">Inventions &amp; projects</p>
