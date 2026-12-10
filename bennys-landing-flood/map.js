@@ -263,20 +263,36 @@ function styleStreetMap(style) {
     ...style,
     light: {...style.light, anchor: 'viewport', color: '#ffffff', intensity: 0.18},
     layers: style.layers.map(layer => {
-      if (layer.type === 'background') {
-        return {...layer, paint: {...layer.paint, 'background-opacity': 0}};
-      }
       const isBuilding = buildingPattern.test(`${layer.id} ${layer['source-layer'] ?? ''}`.toLowerCase());
       if (layer.type === 'symbol' || (isBuilding && layer.type === 'line')) {
         return {...layer, layout: {...layer.layout, visibility: 'none'}};
       }
       if (isBuilding && layer.type === 'fill') {
         return {...layer, paint: {...layer.paint, 'fill-color': '#d8d2c6',
-          'fill-opacity': .98, 'fill-outline-color': '#d8d2c6'}};
+          'fill-opacity': .98,
+          'fill-outline-color': ['interpolate', ['linear'], ['zoom'], 15, '#d8d2c6', 18, '#bcb2a2']}};
       }
       return layer;
     }),
   };
+}
+
+function makeRoadAerialOverlays(extent) {
+  const [west, south, east, north] = extent;
+  const projection = L.CRS.EPSG3857;
+  const count = 4;
+  const width = (east - west) / count;
+  const height = (north - south) / count;
+  const tiles = [];
+  for (let row = 0; row < count; row++) {
+    for (let col = 0; col < count; col++) {
+      const lower = projection.unproject(L.point(west + col * width, north - (row + 1) * height));
+      const upper = projection.unproject(L.point(west + (col + 1) * width, north - row * height));
+      const url = `bennys-aerial-2025/${row}-${col}.webp`;
+      tiles.push(L.imageOverlay(url, [lower, upper], {pane: 'roadAerial', alt: '', attribution: 'NJOGIS 2025 aerial'}));
+    }
+  }
+  return tiles;
 }
 
 async function downloadFrame({aerial, water, surface, extent, outline, road, date, time, datum, stage, mode, opacity, name}) {
@@ -359,14 +375,17 @@ async function downloadFrame({aerial, water, surface, extent, outline, road, dat
 function initMap(data) {
   const searchBounds = L.latLngBounds([[38.93, -74.96], [39.16, -74.67]]);
   const map = L.map('map', {
-    minZoom: 11, maxZoom: 20, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false,
+    minZoom: 11, maxZoom: 22, zoomSnap: 0.25, zoomDelta: 1, zoomControl: false,
+    zoomAnimation: false, wheelDebounceTime: 24, wheelPxPerZoomLevel: 40,
     maxBounds: searchBounds, maxBoundsViscosity: 0.85,
   });
   map.attributionControl.setPrefix(false);
   map.attributionControl.addAttribution('<a href="https://www.nj.gov/njgin/edata/elevation/">USGS / NJOGIS</a>');
   L.control.scale({position: 'bottomleft', metric: false}).addTo(map);
-  map.createPane('aerialTiles').style.zIndex = 180;
-  map.createPane('aerial').style.zIndex = 190;
+  map.createPane('aerial').style.zIndex = 180;
+  map.createPane('aerialTiles').style.zIndex = 185;
+  map.createPane('orthoTiles').style.zIndex = 190;
+  map.createPane('roadAerial').style.zIndex = 193;
   map.createPane('streetFallback').style.zIndex = 195;
   map.createPane('mask').style.zIndex = 401;
   map.createPane('openWater').style.zIndex = 408;
@@ -377,40 +396,64 @@ function initMap(data) {
   const aerial = L.imageOverlay('nj-aerial.webp?v=7', data.aerialBounds, {
     pane: 'aerial', alt: 'New Jersey aerial imagery',
   });
-  let streets = L.esri?.Vector?.vectorTileLayer(
+  const streets = L.esri?.Vector?.vectorTileLayer(
     'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer',
     {pane: 'tilePane', style: styleStreetMap},
   );
   const transportation = window.ShorelyRoadLabels?.createLayer({pane: 'roadsPane'});
   const esriTiles = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+  const tileOptions = {keepBuffer: 4, updateWhenIdle: true, maxZoom: map.getMaxZoom()};
   const streetFallback = L.tileLayer(`${esriTiles}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, {
-    pane: 'streetFallback', keepBuffer: 3, maxNativeZoom: 19, maxZoom: 20,
+    ...tileOptions, pane: 'streetFallback', maxNativeZoom: 19,
     attribution: 'Esri, HERE, Garmin, USGS',
   });
   const aerialTiles = L.tileLayer(`${esriTiles}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
-    pane: 'aerialTiles', keepBuffer: 3, maxNativeZoom: 19, maxZoom: 20, attribution: 'Esri imagery',
+    ...tileOptions, pane: 'aerialTiles', maxNativeZoom: 19, attribution: 'Esri imagery',
   });
+  const orthoTiles = L.tileLayer('https://maps.nj.gov/arcgis/rest/services/Basemap/Orthos_Natural_2020_NJ_WM/MapServer/tile/{z}/{y}/{x}?blankTile=false', {
+    ...tileOptions, pane: 'orthoTiles', minZoom: 15, maxNativeZoom: 20, attribution: 'NJOGIS 2020 aerial',
+  });
+  const roadAerials = makeRoadAerialOverlays(data.views.road.meters);
+  let satellite = false;
+  let streetsFailed = !streets;
+
+  function updateSatelliteDetail() {
+    const bounds = satellite && map.getZoom() >= 17 ? map.getBounds().pad(.08) : null;
+    for (const tile of roadAerials) {
+      if (bounds?.intersects(tile.getBounds())) tile.addTo(map);
+      else tile.remove();
+    }
+  }
+
   function activateBase(useStreet) {
-    const onStreet = Boolean(useStreet && streets);
-    if (onStreet) {
+    satellite = !useStreet || streetsFailed;
+    if (!satellite) {
       streetFallback.addTo(map);
       streets.addTo(map);
-      map.removeLayer(aerialTiles);
+      if (streets._ready) retireStreetFallback();
+      aerialTiles.remove();
+      orthoTiles.remove();
     } else {
       aerialTiles.addTo(map);
-      if (streets) map.removeLayer(streets);
-      map.removeLayer(streetFallback);
+      orthoTiles.addTo(map);
+      if (streets?._ready) streets.remove();
     }
-    byId('satellite-toggle').checked = !onStreet;
-    aerial.addTo(map);
+    if (satellite) streetFallback.remove();
+    byId('satellite-toggle').checked = satellite;
+    updateSatelliteDetail();
   }
-  if (streets) {
-    streets.once('error', () => {
-      map.removeLayer(streets);
-      streets = null;
-      activateBase(false);
-    });
+  function retireStreetFallback() {
+    streets._maplibreGL.getMaplibreMap()?.once('idle', () => streetFallback.remove());
   }
+  streets?.once('load-error', () => {
+    streetsFailed = true;
+    activateBase(false);
+  });
+  streets?.once('ready', () => queueMicrotask(() => {
+    if (satellite) streets.remove();
+    else retireStreetFallback();
+  }));
+  map.on('moveend', updateSatelliteDetail);
 
   const overview = data.views.overview;
   const outline = overview.outline;
@@ -480,10 +523,10 @@ function initMap(data) {
     if (!query) return;
     const {position, value, unit, note} = query;
     const result = formatDepth(surface.query(position, frame().level));
-    value.textContent = result.number;
-    unit.textContent = result.unit;
+    if (value.textContent !== result.number) value.textContent = result.number;
+    if (unit.textContent !== result.unit) unit.textContent = result.unit;
     unit.hidden = !result.unit;
-    note.textContent = result.note ?? '';
+    if (note.textContent !== (result.note ?? '')) note.textContent = result.note ?? '';
     note.hidden = !result.note;
   }
 
@@ -491,8 +534,10 @@ function initMap(data) {
     map.closePopup();
     const card = document.createElement('div');
     card.className = 'depth-query-popup';
+    card.setAttribute('role', 'status');
+    card.setAttribute('aria-live', 'polite');
     card.innerHTML = `<h3>Water Depth</h3>
-      <div class="depth-query-value"><strong class="depth-query-number"></strong><span class="depth-query-unit"></span></div>
+      <div class="depth-query-value"><span class="depth-query-number"></span> <span class="depth-query-unit"></span></div>
       <small class="depth-query-note"></small>`;
     if (address) {
       const match = document.createElement('small');
@@ -502,9 +547,9 @@ function initMap(data) {
     }
     const popup = L.popup({
       className: 'shorely-flood-popup shorely-depth-popup',
-      offset: [0, -5], minWidth: 0, maxWidth: 300,
-      autoPanPaddingTopLeft: mobile.matches ? [10, 62] : [byId('leftPanel').offsetWidth + 24, 86],
-      autoPanPaddingBottomRight: mobile.matches ? [10, 204] : [rail.offsetWidth + 24, 132],
+      offset: [0, 7], minWidth: 0, maxWidth: 320,
+      autoPanPaddingTopLeft: mobile.matches ? [12, 62] : [byId('leftPanel').offsetWidth + 24, 86],
+      autoPanPaddingBottomRight: mobile.matches ? [12, 204] : [rail.offsetWidth + 24, 132],
     }).setLatLng(position).setContent(card);
     query = {popup, address, position, value: card.querySelector('.depth-query-number'),
       unit: card.querySelector('.depth-query-unit'), note: card.querySelector('.depth-query-note')};
@@ -738,6 +783,7 @@ function initMap(data) {
   setupHelp();
   setupAddressSearch();
   fitView();
+  aerial.addTo(map);
   waterLabels.addTo(map);
   toggleRoadNames();
   water.addTo(map);
