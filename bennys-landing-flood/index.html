@@ -18,12 +18,12 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://hondrospj.github.io/bennys-landing-flood/">
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
   <script defer src="vendor/leaflet.js"></script>
   <script defer src="vendor/esri-leaflet.js"></script>
   <script defer src="vendor/esri-leaflet-vector.js"></script>
   <script defer src="road-labels.js"></script>
-  <script defer src="map.js?v=9"></script>
+  <script defer src="map.js?v=10"></script>
   <title>Benny’s Landing Flood Mapper · 2026 crest replays</title>
 </head>
 <body>
@@ -88,7 +88,7 @@
 
 
     <div class="map-tools" aria-label="Map navigation">
-      <button id="reset-map" class="compass" type="button" aria-label="Reset map to the selected view" title="Reset map view"><b>N</b><b>W</b><span>◉</span><b>E</b><b>S</b></button>
+      <button id="reset-map" class="compass" type="button" aria-label="Reset map to the study area" title="Reset map view"><b>N</b><b>W</b><span>◉</span><b>E</b><b>S</b></button>
       <span class="map-view-badge">2D</span>
       <div class="zoom">
         <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
@@ -102,9 +102,20 @@
         <div class="layer-list">
           <label class="layer-item">Satellite<input id="satellite-toggle" type="checkbox" role="switch"></label>
           <label class="layer-item">Road Names<input id="road-names" type="checkbox" role="switch" checked></label>
-          <label class="layer-item">Road Depth Points<input id="show-points" type="checkbox" role="switch"></label>
-          <label class="layer-item">Road Detail<input id="road-detail" type="checkbox" role="switch"></label>
         </div>
+      </section>
+
+      <section class="panel-card address-card" aria-labelledby="address-title">
+        <div class="section-title"><h2 id="address-title">Find an Address</h2></div>
+        <form id="address-form" role="search" autocomplete="off" aria-labelledby="address-title">
+          <label for="address-input">Address or street</label>
+          <input id="address-input" type="search" inputmode="search" maxlength="160" placeholder="Benny’s Landing Rd" aria-describedby="address-status" required>
+          <div class="address-actions">
+            <button type="submit">Search</button>
+            <button id="clear-address" type="button">Clear</button>
+          </div>
+        </form>
+        <p id="address-status" role="status"></p>
       </section>
 
       <section class="panel-card export-card">

@@ -2,8 +2,7 @@
 
 const byId = id => document.getElementById(id);
 const controls = {
-  points: byId('show-points'), opacity: byId('opacity'),
-  roadNames: byId('road-names'), roadDetail: byId('road-detail'), event: byId('timeline-event'),
+  opacity: byId('opacity'), roadNames: byId('road-names'), event: byId('timeline-event'),
   slider: byId('hourSlider'), play: byId('playBtn'), speed: byId('timelineSpeedBtn'),
 };
 const eventButtons = {
@@ -103,7 +102,7 @@ function setupHelp() {
     replay: ['Flood Data'],
     overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it. Dark blue marks existing open water. “Very deep” is the open-water display category; bathymetry is unavailable.'],
     datum: ['Vertical Datum', 'NAVD88 is the elevation datum for the lidar and observations. The MLLW display uses the NWS 2.66 ft gauge offset. Road depths use the same terrain and gauge data in either display.'],
-    layers: ['Layers', 'Tap the map to check depth. Turn on Road Detail to zoom in or Road Depth Points to show the fixed sample locations.'],
+    layers: ['Layers', 'Switch to satellite imagery or toggle road names. Tap the map to check depth.'],
   };
   const dialog = byId('infoDialog');
   for (const button of document.querySelectorAll('[data-help]')) {
@@ -121,6 +120,37 @@ function setupHelp() {
       dialog.showModal();
     });
   }
+}
+
+async function findAddress(address, bounds, center, signal) {
+  const spatialReference = {wkid: 4326};
+  const searchExtent = {
+    xmin: bounds.getWest(), ymin: bounds.getSouth(),
+    xmax: bounds.getEast(), ymax: bounds.getNorth(), spatialReference,
+  };
+  const location = {x: center.lng, y: center.lat, spatialReference};
+  const params = new URLSearchParams({
+    SingleLine: address, f: 'json', outSR: '4326', outFields: 'Addr_type', maxLocations: '5',
+    searchExtent: JSON.stringify(searchExtent), location: JSON.stringify(location),
+  });
+  const response = await fetch(`https://geo.nj.gov/arcgis/rest/services/Tasks/NJ_Geocode/GeocodeServer/findAddressCandidates?${params}`, {signal});
+  if (!response.ok) throw new Error('Address request failed');
+  const {candidates, error} = await response.json();
+  if (error || !Array.isArray(candidates)) throw new Error('Address lookup failed');
+
+  const houseNumber = text => text.toLowerCase().match(/^\d+[a-z]?\b/)?.[0];
+  const number = houseNumber(address);
+  const addressTypes = ['Subaddress', 'PointAddress', 'StreetAddress'];
+  const streetTypes = ['StreetName', 'StreetInt'];
+  for (const candidate of candidates) {
+    const {location: point, address: label, score, attributes} = candidate;
+    const type = attributes?.Addr_type;
+    if (score < 96 || !label || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
+    if (number ? !addressTypes.includes(type) || houseNumber(label) !== number : !streetTypes.includes(type)) continue;
+    const position = L.latLng(point.y, point.x);
+    if (bounds.contains(position)) return {position, label};
+  }
+  return null;
 }
 
 async function readGzip(url) {
@@ -327,9 +357,10 @@ async function downloadFrame({aerial, water, surface, extent, outline, road, dat
 }
 
 function initMap(data) {
+  const searchBounds = L.latLngBounds([[38.93, -74.96], [39.16, -74.67]]);
   const map = L.map('map', {
     minZoom: 11, maxZoom: 20, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false,
-    maxBounds: [[38.93, -74.96], [39.16, -74.67]], maxBoundsViscosity: 0.85,
+    maxBounds: searchBounds, maxBoundsViscosity: 0.85,
   });
   map.attributionControl.setPrefix(false);
   map.attributionControl.addAttribution('<a href="https://www.nj.gov/njgin/edata/elevation/">USGS / NJOGIS</a>');
@@ -381,7 +412,9 @@ function initMap(data) {
     });
   }
 
-  const outline = data.views.overview.outline;
+  const overview = data.views.overview;
+  const outline = overview.outline;
+  const coverage = L.latLngBounds(outline);
   L.polygon([[[38.8, -75.1], [39.3, -75.1], [39.3, -74.5], [38.8, -74.5]], outline], {
     pane: 'mask', stroke: false, fillColor: '#c1cdd5', fillOpacity: 0.20, interactive: false,
   }).addTo(map);
@@ -392,23 +425,18 @@ function initMap(data) {
     pane: 'outlines', color: '#eac266', weight: 3.5, interactive: false,
   }).addTo(map);
 
-  const surface = new DepthSurface(data.views.overview);
-  const water = L.imageOverlay('open-water.webp', data.views.overview.bounds, {
+  const surface = new DepthSurface(overview);
+  const water = L.imageOverlay('open-water.webp', overview.bounds, {
     pane: 'openWater', alt: '',
   });
-  const layers = Object.fromEntries(Object.entries(data.views).map(([name, spec]) => {
-    const mapLabels = data.labels.filter(label => label.view === name &&
-      !label.route && (name !== 'road' || label.text !== 'Benny’s Landing Rd'));
-    const labels = L.layerGroup();
-    const roadLabels = L.layerGroup();
-    for (const label of mapLabels) {
-      L.marker(label.position, {
-        interactive: false, keyboard: false,
-        icon: L.divIcon({className: label.water ? 'map-label is-water' : 'map-label', html: label.text, iconSize: [130, 22]}),
-      }).addTo(label.water ? labels : roadLabels);
-    }
-    return [name, {labels, roadLabels, fit: L.latLngBounds(spec.outline), extent: spec.meters}];
-  }));
+  const waterLabels = L.layerGroup();
+  const roadLabels = L.layerGroup();
+  for (const label of data.labels.filter(item => item.view === 'overview' && !item.route)) {
+    L.marker(label.position, {
+      interactive: false, keyboard: false,
+      icon: L.divIcon({className: label.water ? 'map-label is-water' : 'map-label', html: label.text, iconSize: [130, 22]}),
+    }).addTo(label.water ? waterLabels : roadLabels);
+  }
 
   let storm = data.events[0];
   let index = storm.peakIndex;
@@ -417,7 +445,6 @@ function initMap(data) {
   let datum = 'navd';
   let mode = 'depth';
   let started = false;
-  let view;
   let query;
   let repaintPending = false;
   const mobile = window.matchMedia('(max-width:990px), (max-width:1366px) and (any-pointer:coarse), (max-height:560px) and (pointer:coarse)');
@@ -432,48 +459,27 @@ function initMap(data) {
   }
   mobile.addEventListener('change', mountRail);
   mountRail();
-  const points = L.layerGroup();
   const frame = () => storm.frames[index];
 
   function fitView(animated = false) {
     const padding = mobile.matches ? [[19, 69], [21, 156]] : [[304, 94], [284, 165]];
-    map.fitBounds(layers[view].fit, {
+    map.fitBounds(coverage, {
       paddingTopLeft: padding[0], paddingBottomRight: padding[1], animate: animated,
     });
   }
 
-  function togglePoints() {
-    if (controls.points.checked) points.addTo(map);
-    else map.removeLayer(points);
-  }
-
   function toggleRoadNames() {
-    for (const layer of [layers[view].roadLabels, transportation]) {
+    for (const layer of [roadLabels, transportation]) {
       if (!layer) continue;
       if (controls.roadNames.checked) layer.addTo(map);
       else map.removeLayer(layer);
     }
   }
 
-  function setView(next) {
-    if (view) {
-      map.removeLayer(layers[view].labels);
-      map.removeLayer(layers[view].roadLabels);
-    }
-    map.closePopup();
-    view = next;
-    controls.roadDetail.checked = view === 'road';
-    fitView();
-    layers[next].labels.addTo(map);
-    toggleRoadNames();
-    closePanels();
-  }
-
   function updateQuery() {
     if (!query) return;
-    const {point, position, value, unit, note} = query;
-    const level = frame().level;
-    const result = formatDepth(point ? {depth: depthAt(level, point.ground, point.connection)} : surface.query(position, level));
+    const {position, value, unit, note} = query;
+    const result = formatDepth(surface.query(position, frame().level));
     value.textContent = result.number;
     unit.textContent = result.unit;
     unit.hidden = !result.unit;
@@ -481,23 +487,100 @@ function initMap(data) {
     note.hidden = !result.note;
   }
 
-  function openQuery(position, point) {
+  function openQuery(position, address) {
     map.closePopup();
     const card = document.createElement('div');
     card.className = 'depth-query-popup';
     card.innerHTML = `<h3>Water Depth</h3>
       <div class="depth-query-value"><strong class="depth-query-number"></strong><span class="depth-query-unit"></span></div>
       <small class="depth-query-note"></small>`;
+    if (address) {
+      const match = document.createElement('small');
+      match.className = 'address-match';
+      match.textContent = address;
+      card.firstElementChild.after(match);
+    }
     const popup = L.popup({
       className: 'shorely-flood-popup shorely-depth-popup',
       offset: [0, -5], minWidth: 0, maxWidth: 300,
       autoPanPaddingTopLeft: mobile.matches ? [10, 62] : [byId('leftPanel').offsetWidth + 24, 86],
       autoPanPaddingBottomRight: mobile.matches ? [10, 204] : [rail.offsetWidth + 24, 132],
     }).setLatLng(position).setContent(card);
-    query = {popup, point, position, value: card.querySelector('.depth-query-number'),
+    query = {popup, address, position, value: card.querySelector('.depth-query-number'),
       unit: card.querySelector('.depth-query-unit'), note: card.querySelector('.depth-query-note')};
     updateQuery();
     popup.openOn(map);
+  }
+
+  function setupAddressSearch() {
+    const form = byId('address-form');
+    const input = byId('address-input');
+    const status = byId('address-status');
+    const icon = L.divIcon({className: 'address-pin', iconSize: [26, 26], iconAnchor: [13, 24]});
+    let pending;
+    let marker;
+
+    function cancelSearch() {
+      pending?.abort();
+      pending = null;
+      status.textContent = '';
+    }
+
+    function clearMatch() {
+      if (query?.address) map.closePopup();
+      marker?.remove();
+      marker = null;
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      cancelSearch();
+      clearMatch();
+      const address = input.value.trim();
+      if (!address) {
+        status.textContent = 'Enter an address or street.';
+        return;
+      }
+
+      const request = new AbortController();
+      pending = request;
+      status.textContent = 'Searching…';
+      const timeout = setTimeout(() => request.abort(), 10000);
+      try {
+        const match = await findAddress(address, searchBounds, coverage.getCenter(), request.signal);
+        if (pending !== request) return;
+        if (!match) {
+          status.textContent = 'No nearby match. Try adding a town or ZIP code.';
+          return;
+        }
+        const {position, label} = match;
+        const showDepth = () => openQuery(position, label);
+        marker = L.marker(position, {icon, title: label}).on('click', showDepth).addTo(map);
+        status.textContent = label;
+        if (mobile.matches) {
+          input.blur();
+          closePanels();
+        }
+        map.setView(position, Math.max(17, map.getZoom()), {animate: false});
+        showDepth();
+      } catch {
+        if (pending === request) status.textContent = 'Address search unavailable. Try again.';
+      } finally {
+        clearTimeout(timeout);
+        if (pending === request) pending = null;
+      }
+    });
+
+    input.addEventListener('input', () => {
+      cancelSearch();
+      if (!input.value) clearMatch();
+    });
+    byId('clear-address').addEventListener('click', () => {
+      cancelSearch();
+      clearMatch();
+      input.value = '';
+      input.focus();
+    });
   }
 
   function displayedLevel(level) {
@@ -581,20 +664,11 @@ function initMap(data) {
     scheduleRepaint();
   }
 
-  const pointIcon = L.divIcon({className: 'sample-icon', iconSize: [12, 12], iconAnchor: [6, 6]});
-  for (const point of data.roadPoints) {
-    const title = `Road point ${point.id} · ${point.distanceFt.toLocaleString('en-US')} ft from Bayberry Drive`;
-    L.marker(point.position, {icon: pointIcon, title})
-      .on('click', () => openQuery(point.position, point)).addTo(points);
-  }
-
-  controls.roadDetail.addEventListener('change', () => setView(controls.roadDetail.checked ? 'road' : 'overview'));
   controls.roadNames.addEventListener('change', toggleRoadNames);
   controls.opacity.addEventListener('input', () => {
     byId('opacity-value').value = `${controls.opacity.value}%`;
     surface.setOpacity(Number(controls.opacity.value) / 100);
   });
-  controls.points.addEventListener('change', togglePoints);
   controls.play.addEventListener('click', () => playback ? pause() : play());
   controls.speed.addEventListener('click', () => {
     const wasPlaying = Boolean(playback);
@@ -662,7 +736,10 @@ function initMap(data) {
   });
 
   setupHelp();
-  setView('overview');
+  setupAddressSearch();
+  fitView();
+  waterLabels.addTo(map);
+  toggleRoadNames();
   water.addTo(map);
   surface.setOpacity(Number(controls.opacity.value) / 100).addTo(map);
   setEvent(storm);
@@ -695,7 +772,7 @@ function initMap(data) {
       const date = dateFormat.format(new Date(frame().time));
       const time = `${localTime(frame().time)} ${storm.zone}`;
       await downloadFrame({
-        aerial, water, surface, extent: layers[view].extent, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
+        aerial, water, surface, extent: overview.meters, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
         stage: displayedLevel(frame().level), mode, opacity: Number(controls.opacity.value) / 100,
         name: `bennys-landing-${storm.id}-${frame().time.slice(11, 16).replace(':', '')}.png`,
       });
