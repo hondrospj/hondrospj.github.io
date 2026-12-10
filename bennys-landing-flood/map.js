@@ -13,14 +13,11 @@ const eventButtons = {
 const clockFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit',
 });
-const depthBreaks = [10, 25, 50, 100, 150, 200, 250, 300, 400, 500];
 const depthColors = [
   [125, 249, 255], [93, 231, 255], [56, 211, 255], [27, 183, 245],
   [22, 140, 235], [21, 107, 224], [24, 83, 198], [23, 62, 168],
   [19, 47, 132], [11, 30, 91], [5, 14, 51],
 ];
-const colorsAtDepth = Array.from({length: 501},
-  (_, depth) => depthColors[depthBreaks.filter(limit => depth >= limit).length]);
 const BRIDGE = 32764;
 const noDepth = {
   [BRIDGE]: 'Bridge deck · depth unavailable',
@@ -123,88 +120,90 @@ function setupHelp() {
   }
 }
 
-class DepthSurface extends L.Layer {
+async function readGzip(url) {
+  const response = await fetch(url);
+  if (!response.ok || !response.body) throw new Error(`Replay asset unavailable: ${url}`);
+  const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).arrayBuffer();
+}
+
+function rgbaPalette(colors) {
+  return new Uint32Array(Uint8Array.from([0, 0, 0, 0, ...colors.flatMap(color => [...color, 255])]).buffer);
+}
+
+// Use the same zoom and view-reset transforms as Leaflet's image overlay.
+// A persistent canvas keeps the previous frame visible throughout zoom.
+class DepthSurface extends L.ImageOverlay {
   constructor(spec) {
-    super();
+    super('', spec.bounds, {pane: 'flood'});
     this.spec = spec;
-    this.bounds = L.latLngBounds(spec.bounds);
-    this.canvas = L.DomUtil.create('canvas', 'leaflet-image-layer leaflet-zoom-hide depth-overlay');
+    this.canvas = L.DomUtil.create('canvas', 'leaflet-image-layer leaflet-zoom-animated depth-overlay');
     this.canvas.width = spec.width;
     this.canvas.height = spec.height;
     this.canvas.setAttribute('aria-hidden', 'true');
+    this._image = this.canvas;
     this.context = this.canvas.getContext('2d');
     this.image = this.context.createImageData(spec.width, spec.height);
+    this.pixels = new Uint32Array(this.image.data.buffer);
+    this.palettes = {depth: rgbaPalette(depthColors), stage: rgbaPalette(stageColors)};
     this.stage = null;
     this.mode = null;
+    this.stripeCount = Math.ceil(spec.height / spec.stripeRows);
+    this.levelIndex = new Map(spec.levels.map((level, index) => [level, index]));
   }
 
-  onAdd(map) {
-    map.getPane('flood').append(this.canvas);
-    this.position();
-  }
-
-  onRemove() {
-    this.canvas.remove();
-  }
-
-  getEvents() {
-    return {zoom: this.position, viewreset: this.position};
-  }
-
-  position() {
-    const topLeft = this._map.latLngToLayerPoint(this.bounds.getNorthWest());
-    const bottomRight = this._map.latLngToLayerPoint(this.bounds.getSouthEast());
-    L.DomUtil.setPosition(this.canvas, topLeft);
-    this.canvas.style.width = `${bottomRight.x - topLeft.x}px`;
-    this.canvas.style.height = `${bottomRight.y - topLeft.y}px`;
-  }
-
-  async load() {
-    if (!this.request) {
-      this.request = this.readGrid().catch(error => {
-        this.request = null;
-        throw error;
-      });
-    }
-    return this.request;
-  }
-
-  async readGrid() {
-    const response = await fetch(this.spec.grid);
-    if (!response.ok || !response.body) throw new Error('Depth grid unavailable');
-    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-    const bytes = new DataView(await new Response(stream).arrayBuffer());
+  async preload() {
+    const [terrain, encoded] = await Promise.all([
+      readGzip(this.spec.grid), readGzip(this.spec.frames),
+    ]);
+    const bytes = new DataView(terrain);
+    const frameBytes = new DataView(encoded);
     const count = this.spec.width * this.spec.height;
-    if (bytes.byteLength !== 4 * count) throw new Error('Unexpected terrain grid size');
+    const offsets = 1 + this.stripeCount * 2 * this.spec.levels.length;
+    const headerSize = offsets * 4;
+    if (bytes.byteLength !== 4 * count || frameBytes.byteLength !== headerSize + 2 * this.spec.words) {
+      throw new Error('Unexpected replay data size');
+    }
     this.ground = new Int16Array(count);
     this.connection = new Int16Array(count);
     for (let offset = 0; offset < count; offset++) {
       this.ground[offset] = bytes.getInt16(offset * 2, true);
       this.connection[offset] = bytes.getInt16((count + offset) * 2, true);
     }
+    this.offsets = new Uint32Array(offsets);
+    for (let i = 0; i < offsets; i++) this.offsets[i] = frameBytes.getUint32(i * 4, true);
+    const littleEndian = new Uint16Array(Uint8Array.of(1, 0).buffer)[0] === 1;
+    if (littleEndian) {
+      this.runs = new Uint16Array(encoded, headerSize);
+    } else {
+      this.runs = new Uint16Array(this.spec.words);
+      for (let i = 0; i < this.runs.length; i++) {
+        this.runs[i] = frameBytes.getUint16(headerSize + i * 2, true);
+      }
+    }
   }
 
   render(level, mode) {
-    if (!this.ground || (level === this.stage && mode === this.mode)) return;
+    if (!this.runs || (level === this.stage && mode === this.mode)) return;
+    const levelIndex = this.levelIndex.get(level);
+    const levelCount = this.spec.levels.length;
+    const palette = this.palettes[mode];
+    const modeIndex = mode === 'stage' ? 1 : 0;
+    let cell = 0;
+    for (let stripe = 0; stripe < this.stripeCount; stripe++) {
+      const slot = (stripe * 2 + modeIndex) * levelCount + levelIndex;
+      const stop = this.offsets[slot + 1];
+      for (let cursor = this.offsets[slot]; cursor < stop; cursor++) {
+        const run = this.runs[cursor];
+        const end = cell + (run >>> 4) + 1;
+        this.pixels.fill(palette[run & 15], cell, end);
+        cell = end;
+      }
+    }
+    if (cell !== this.pixels.length) throw new Error('Incomplete replay frame');
+    this.context.putImageData(this.image, 0, 0);
     this.stage = level;
     this.mode = mode;
-    const pixels = this.image.data;
-    const ground = this.ground;
-    const connection = this.connection;
-    for (let cell = 0, offset = 0; cell < ground.length; cell++, offset += 4) {
-      if (ground[cell] >= BRIDGE || connection[cell] > level || ground[cell] >= level) {
-        pixels[offset + 3] = 0;
-        continue;
-      }
-      const color = mode === 'stage'
-        ? stageColors[stageCategory(connection[cell])]
-        : colorsAtDepth[Math.min(level - ground[cell], 500)];
-      pixels[offset] = color[0];
-      pixels[offset + 1] = color[1];
-      pixels[offset + 2] = color[2];
-      pixels[offset + 3] = 255;
-    }
-    this.context.putImageData(this.image, 0, 0);
   }
 
   query(latlng, level) {
@@ -229,6 +228,9 @@ function styleStreetMap(style) {
     ...style,
     light: {...style.light, anchor: 'viewport', color: '#ffffff', intensity: 0.18},
     layers: style.layers.map(layer => {
+      if (layer.type === 'background') {
+        return {...layer, paint: {...layer.paint, 'background-opacity': 0}};
+      }
       const isBuilding = buildingPattern.test(`${layer.id} ${layer['source-layer'] ?? ''}`.toLowerCase());
       if (layer.type === 'symbol' || (isBuilding && layer.type === 'line')) {
         return {...layer, layout: {...layer.layout, visibility: 'none'}};
@@ -242,12 +244,20 @@ function styleStreetMap(style) {
   };
 }
 
-async function downloadFrame({aerial, surface, outline, road, date, time, datum, stage, mode, opacity, name}) {
+async function downloadFrame({aerial, surface, extent, outline, road, date, time, datum, stage, mode, opacity, name}) {
   const img = aerial.getElement();
   await img.decode();
   const projection = L.CRS.EPSG3857;
-  const [west, south, east, north] = surface.spec.meters;
-  const size = [surface.canvas.width, surface.canvas.height];
+  const [west, south, east, north] = extent;
+  const [fullWest, fullSouth, fullEast, fullNorth] = surface.spec.meters;
+  const crop = [
+    surface.canvas.width * (west - fullWest) / (fullEast - fullWest),
+    surface.canvas.height * (fullNorth - north) / (fullNorth - fullSouth),
+    surface.canvas.width * (east - west) / (fullEast - fullWest),
+    surface.canvas.height * (north - south) / (fullNorth - fullSouth),
+  ];
+  const width = Math.max(900, Math.round(crop[2]));
+  const size = [width, Math.round(width * (north - south) / (east - west))];
   const imageBounds = aerial.getBounds();
   const sw = projection.project(imageBounds.getSouthWest());
   const ne = projection.project(imageBounds.getNorthEast());
@@ -259,7 +269,7 @@ async function downloadFrame({aerial, surface, outline, road, date, time, datum,
   const y = value => size[1] * (north - value) / (north - south);
   ctx.drawImage(img, x(sw.x), y(ne.y), x(ne.x) - x(sw.x), y(sw.y) - y(ne.y));
   ctx.globalAlpha = opacity;
-  ctx.drawImage(surface.canvas, 0, 0);
+  ctx.drawImage(surface.canvas, ...crop, 0, 0, ...size);
   ctx.globalAlpha = 1;
 
   function strokeLine(line, style, width) {
@@ -315,13 +325,15 @@ function initMap(data) {
   map.attributionControl.setPrefix(false);
   map.attributionControl.addAttribution('<a href="https://www.nj.gov/njgin/edata/elevation/">USGS / NJOGIS</a>');
   L.control.scale({position: 'bottomleft', metric: false}).addTo(map);
+  map.createPane('aerialTiles').style.zIndex = 180;
   map.createPane('aerial').style.zIndex = 190;
+  map.createPane('streetFallback').style.zIndex = 195;
   map.createPane('mask').style.zIndex = 401;
   map.createPane('flood').style.zIndex = 410;
   map.createPane('outlines').style.zIndex = 420;
   map.createPane('roadsPane').style.zIndex = 440;
 
-  const aerial = L.imageOverlay('nj-aerial.webp', data.aerialBounds, {
+  const aerial = L.imageOverlay('nj-aerial.webp?v=6', data.aerialBounds, {
     pane: 'aerial', alt: 'New Jersey aerial imagery',
   });
   let streets = L.esri?.Vector?.vectorTileLayer(
@@ -329,13 +341,29 @@ function initMap(data) {
     {pane: 'tilePane', style: styleStreetMap},
   );
   const transportation = streets ? window.ShorelyRoadLabels?.createLayer({pane: 'roadsPane'}) : null;
+  const esriTiles = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+  const streetFallback = L.tileLayer(`${esriTiles}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, {
+    pane: 'streetFallback', keepBuffer: 3, maxNativeZoom: 19, maxZoom: 20,
+    attribution: 'Esri, HERE, Garmin, USGS',
+  });
+  const aerialTiles = L.tileLayer(`${esriTiles}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
+    pane: 'aerialTiles', keepBuffer: 3, maxNativeZoom: 19, maxZoom: 20, attribution: 'Esri imagery',
+  });
   function activateBase(useStreet) {
-    if (useStreet && streets) streets.addTo(map);
-    else if (streets && map.hasLayer(streets)) map.removeLayer(streets);
-    byId('satellite-toggle').checked = !useStreet || !streets;
+    const onStreet = Boolean(useStreet && streets);
+    if (onStreet) {
+      streetFallback.addTo(map);
+      streets.addTo(map);
+      transportation?.addTo(map);
+      map.removeLayer(aerialTiles);
+    } else {
+      aerialTiles.addTo(map);
+      if (streets) map.removeLayer(streets);
+      if (transportation) map.removeLayer(transportation);
+      map.removeLayer(streetFallback);
+    }
+    byId('satellite-toggle').checked = !onStreet;
     aerial.addTo(map);
-    if (transportation && useStreet && streets) transportation.addTo(map);
-    else if (transportation) map.removeLayer(transportation);
   }
   if (streets) {
     streets.once('error', () => {
@@ -356,6 +384,7 @@ function initMap(data) {
     pane: 'outlines', color: '#eac266', weight: 3.5, interactive: false,
   }).addTo(map);
 
+  const surface = new DepthSurface(data.views.overview);
   const layers = Object.fromEntries(Object.entries(data.views).map(([name, spec]) => {
     const mapLabels = data.labels.filter(label => label.view === name &&
       !label.route && (name !== 'road' || label.text !== 'Benny’s Landing Rd'));
@@ -366,7 +395,7 @@ function initMap(data) {
         icon: L.divIcon({className: `map-label${style}`, html: label.text, iconSize: [130, 22]}),
       });
     }));
-    return [name, {surface: new DepthSurface(spec), labels: placeLabels, fit: L.latLngBounds(spec.outline)}];
+    return [name, {labels: placeLabels, fit: L.latLngBounds(spec.outline), extent: spec.meters}];
   }));
 
   let storm = data.events[0];
@@ -406,31 +435,18 @@ function initMap(data) {
     else map.removeLayer(points);
   }
 
-  async function setView(next) {
-    if (view) {
-      map.removeLayer(layers[view].surface);
-      map.removeLayer(layers[view].labels);
-    }
+  function setView(next) {
+    if (view) map.removeLayer(layers[view].labels);
     map.closePopup();
     view = next;
     fitView();
-    const {surface, labels} = layers[next];
-    surface.canvas.style.opacity = Number(controls.opacity.value) / 100;
-    surface.addTo(map);
-    labels.addTo(map);
+    layers[next].labels.addTo(map);
     for (const name of ['road', 'overview']) {
       controls[name].setAttribute('aria-pressed', view === name);
       byId(`mobile-view-${name}`).setAttribute('aria-pressed', view === name);
     }
     togglePoints();
     closePanels();
-    try {
-      await surface.load();
-      if (view === next) renderFrame();
-    } catch (error) {
-      console.error(error);
-      if (view === next) byId('map-error').hidden = false;
-    }
   }
 
   function updateQuery() {
@@ -441,7 +457,7 @@ function initMap(data) {
       const depth = depthAt(level, point.ground, point.connection);
       value.textContent = depth ? `~${(depth / 100).toFixed(1)} ft estimated depth` : 'No modeled tidal flooding at this time.';
     } else {
-      value.textContent = layers[view].surface.query(position, level);
+      value.textContent = surface.query(position, level);
     }
   }
 
@@ -481,7 +497,7 @@ function initMap(data) {
 
   function renderFrame() {
     const current = frame();
-    layers[view].surface.render(current.level, mode);
+    surface.render(current.level, mode);
     const time = `${localTime(current.time)} ${storm.zone}`;
     const parts = Object.fromEntries(dayFormat.formatToParts(new Date(current.time)).map(part => [part.type, part.value]));
     const day = `${parts.weekday} ${parts.day}`;
@@ -589,7 +605,7 @@ function initMap(data) {
   }
   controls.opacity.addEventListener('input', () => {
     byId('opacity-value').value = `${controls.opacity.value}%`;
-    layers[view].surface.canvas.style.opacity = Number(controls.opacity.value) / 100;
+    surface.setOpacity(Number(controls.opacity.value) / 100);
   });
   controls.points.addEventListener('change', togglePoints);
   controls.play.addEventListener('click', () => playback ? pause() : play());
@@ -670,9 +686,22 @@ function initMap(data) {
 
   setupHelp();
   setView('overview');
+  surface.setOpacity(Number(controls.opacity.value) / 100).addTo(map);
   setEvent(storm);
   activateBase(Boolean(streets));
   new ResizeObserver(scheduleRepaint).observe(byId('timelineDock'));
+  const replayControls = [controls.play, controls.speed, controls.slider, byId('timelineStepBack'),
+    byId('timelineStepForward'), byId('export-frame')];
+  surface.preload().then(() => {
+    renderFrame();
+    for (const control of replayControls) control.disabled = false;
+    byId('replay-loading').hidden = true;
+    byId('timelineDock').dataset.ready = 'true';
+  }).catch(error => {
+    console.error(error);
+    byId('replay-loading').hidden = true;
+    byId('map-error').hidden = false;
+  });
 
   const exportDialog = byId('exportDialog');
   byId('export-map').addEventListener('click', () => {
@@ -684,13 +713,11 @@ function initMap(data) {
     const label = button.textContent;
     button.disabled = true;
     try {
-      const surface = layers[view].surface;
-      await surface.load();
       surface.render(frame().level, mode);
       const date = dateFormat.format(new Date(frame().time));
       const time = `${localTime(frame().time)} ${storm.zone}`;
       await downloadFrame({
-        aerial, surface, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
+        aerial, surface, extent: layers[view].extent, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
         stage: displayedLevel(frame().level), mode, opacity: Number(controls.opacity.value) / 100,
         name: `bennys-landing-${storm.id}-${frame().time.slice(11, 16).replace(':', '')}.png`,
       });
@@ -706,10 +733,11 @@ function initMap(data) {
 
 }
 
-fetch('replay.json').then(response => {
+fetch('replay.json?v=6').then(response => {
   if (!response.ok) throw new Error('Replay data unavailable');
   return response.json();
 }).then(initMap).catch(error => {
   console.error(error);
+  byId('replay-loading').hidden = true;
   byId('map-error').hidden = false;
 });

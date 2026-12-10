@@ -190,3 +190,5 @@ input[type="range"]{display:block;width:100%;margin:0}
   .timeline-key-item{font-size:9px}
   .timeline-trackRow{right:106px}
 }
+
+#replay-loading{top:auto;bottom:177px;border-radius:8px;font-size:12px;pointer-events:none}
