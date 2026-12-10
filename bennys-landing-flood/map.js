@@ -5,7 +5,7 @@ const controls = {
   road: byId('view-road'), overview: byId('view-overview'),
   menu: byId('road-point'), readout: byId('readout'),
   points: byId('show-points'), opacity: byId('opacity'),
-  slider: byId('time-slider'), play: byId('play'), speed: byId('speed'), crest: byId('go-crest'),
+  slider: byId('hourSlider'), play: byId('playBtn'), speed: byId('timelineSpeedBtn'),
 };
 const eventButtons = {
   september: byId('event-september'), thanksgiving: byId('event-thanksgiving'),
@@ -44,59 +44,37 @@ function depthAt(level, ground, connection) {
   return connection <= level ? Math.max(0, level - ground) : 0;
 }
 
-function gaugeChart(storm, index) {
-  const canvas = byId('gauge-chart');
-  const {width, height} = canvas.getBoundingClientRect();
-  if (!width || !height) return;
-  const ratio = window.devicePixelRatio || 1;
-  const backingWidth = Math.round(width * ratio);
-  const backingHeight = Math.round(height * ratio);
-  if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
-    canvas.width = backingWidth;
-    canvas.height = backingHeight;
+// NWPS SHBN4 publishes these Stone Harbor levels in MLLW and a 2.66 ft
+// offset from NAVD88. The USGS observations and terrain model remain in NAVD88.
+const mllwOffset = 266;
+const stageThresholds = [610, 710, 810].map(level => level - mllwOffset);
+const stageColors = [[118, 209, 85], [202, 136, 11], [197, 68, 103], [119, 87, 212]];
+const stagePaint = ['#76d155', '#ca880b', '#c54467', '#7757d4'];
+const dayFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', day: 'numeric',
+});
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric',
+});
+
+function stageCategory(level) {
+  return level < stageThresholds[1] ? Number(level >= stageThresholds[0]) : 2 + Number(level >= stageThresholds[2]);
+}
+
+function stageGradient(storm) {
+  const levels = storm.frames.map(frame => stageCategory(frame.level));
+  const stops = [];
+  let start = 0;
+  for (let end = 1; end <= levels.length; end++) {
+    if (levels[end] === levels[start]) continue;
+    stops.push(`${stagePaint[levels[start]]} ${100 * start / levels.length}% ${100 * end / levels.length}%`);
+    start = end;
   }
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-
-  const levels = storm.frames.map(frame => frame.level);
-  const count = levels.length;
-  const low = Math.floor(Math.min(...levels) / 100) * 100;
-  const x = i => 4 + i / (count - 1) * (width - 8);
-  const y = level => height - 4 - (level - low) / (storm.peak - low) * (height - 9);
-  const peakX = x(storm.peakIndex);
-
-  ctx.beginPath();
-  ctx.moveTo(x(0), height);
-  levels.forEach((level, i) => ctx.lineTo(x(i), y(level)));
-  ctx.lineTo(x(count - 1), height);
-  ctx.closePath();
-  ctx.fillStyle = '#2771b757';
-  ctx.fill();
-  ctx.beginPath();
-  levels.forEach((level, i) => i ? ctx.lineTo(x(i), y(level)) : ctx.moveTo(x(0), y(level)));
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#68adff';
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.setLineDash([3, 3]);
-  ctx.moveTo(peakX, 0);
-  ctx.lineTo(peakX, height);
-  ctx.strokeStyle = '#a8c4e4';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.beginPath();
-  ctx.arc(x(index), y(levels[index]), 4, 0, 2 * Math.PI);
-  ctx.fillStyle = '#e9f6ff';
-  ctx.fill();
-  ctx.strokeStyle = '#338bf0';
-  ctx.stroke();
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
 }
 
 function initMobilePanels() {
-  const buttons = {controls: byId('controls-toggle'), legend: byId('legend-toggle')};
+  const buttons = {controls: byId('mobileControlsToggle'), legend: byId('nwwMobileLegendToggle')};
   function setPanel(panel) {
     if (panel) document.body.dataset.panel = panel;
     else delete document.body.dataset.panel;
@@ -107,10 +85,42 @@ function initMobilePanels() {
   for (const [name, button] of Object.entries(buttons)) {
     button.addEventListener('click', () => setPanel(document.body.dataset.panel === name ? '' : name));
   }
+  byId('mobileControlsClose').addEventListener('click', () => {
+    setPanel('');
+    buttons.controls.focus();
+  });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') setPanel('');
   });
   return () => setPanel('');
+}
+
+function setupHelp() {
+  const sections = {
+    tour: ['Flood Mapper Tour', 'Choose September 26 or Thanksgiving. Press play or drag the timeline. Tap the map to query depth.'],
+    replay: ['Flood Data', 'Two 2026 crests from the USGS Stone Harbor gauge. The outlined area shows estimated flooding around Benny’s Landing.'],
+    overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it.'],
+    datum: ['Vertical Datum', 'NAVD88 is the elevation datum for the lidar and observations. The MLLW display uses the NWS 2.66 ft gauge offset. Road depths use the same terrain and gauge data in either display.'],
+    interval: ['Interval', 'Each frame uses one six-minute gauge reading. The replay spans three hours on either side of the crest.'],
+    layers: ['Layers', 'Use Satellite for aerial imagery. Switch between the full study area and road detail, or toggle road points.'],
+    sources: ['Data & Sources', null],
+  };
+  const dialog = byId('infoDialog');
+  for (const button of document.querySelectorAll('[data-help]')) {
+    button.addEventListener('click', () => {
+      const [title, copy] = sections[button.dataset.help];
+      byId('info-title').textContent = title;
+      const content = byId('info-content');
+      if (copy) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = copy;
+        content.replaceChildren(paragraph);
+      } else {
+        content.replaceChildren(byId('source-notes').content.cloneNode(true));
+      }
+      dialog.showModal();
+    });
+  }
 }
 
 class DepthSurface extends L.Layer {
@@ -125,6 +135,7 @@ class DepthSurface extends L.Layer {
     this.context = this.canvas.getContext('2d');
     this.image = this.context.createImageData(spec.width, spec.height);
     this.stage = null;
+    this.mode = null;
   }
 
   onAdd(map) {
@@ -173,9 +184,10 @@ class DepthSurface extends L.Layer {
     }
   }
 
-  render(level) {
-    if (!this.ground || level === this.stage) return;
+  render(level, mode) {
+    if (!this.ground || (level === this.stage && mode === this.mode)) return;
     this.stage = level;
+    this.mode = mode;
     const pixels = this.image.data;
     const ground = this.ground;
     const connection = this.connection;
@@ -184,7 +196,9 @@ class DepthSurface extends L.Layer {
         pixels[offset + 3] = 0;
         continue;
       }
-      const color = colorsAtDepth[Math.min(level - ground[cell], 500)];
+      const color = mode === 'stage'
+        ? stageColors[stageCategory(connection[cell])]
+        : colorsAtDepth[Math.min(level - ground[cell], 500)];
       pixels[offset] = color[0];
       pixels[offset + 1] = color[1];
       pixels[offset + 2] = color[2];
@@ -209,6 +223,90 @@ class DepthSurface extends L.Layer {
   }
 }
 
+function styleStreetMap(style) {
+  const buildingPattern = /building|footprint|structure/;
+  return {
+    ...style,
+    light: {...style.light, anchor: 'viewport', color: '#ffffff', intensity: 0.18},
+    layers: style.layers.map(layer => {
+      const isBuilding = buildingPattern.test(`${layer.id} ${layer['source-layer'] ?? ''}`.toLowerCase());
+      if (layer.type === 'symbol' || (isBuilding && layer.type === 'line')) {
+        return {...layer, layout: {...layer.layout, visibility: 'none'}};
+      }
+      if (isBuilding && layer.type === 'fill') {
+        return {...layer, paint: {...layer.paint, 'fill-color': '#d8d2c6',
+          'fill-opacity': .98, 'fill-outline-color': '#d8d2c6'}};
+      }
+      return layer;
+    }),
+  };
+}
+
+async function downloadFrame({aerial, surface, outline, road, date, time, datum, stage, mode, opacity, name}) {
+  const img = aerial.getElement();
+  await img.decode();
+  const projection = L.CRS.EPSG3857;
+  const [west, south, east, north] = surface.spec.meters;
+  const size = [surface.canvas.width, surface.canvas.height];
+  const imageBounds = aerial.getBounds();
+  const sw = projection.project(imageBounds.getSouthWest());
+  const ne = projection.project(imageBounds.getNorthEast());
+  const canvas = document.createElement('canvas');
+  canvas.width = size[0];
+  canvas.height = size[1];
+  const ctx = canvas.getContext('2d');
+  const x = value => size[0] * (value - west) / (east - west);
+  const y = value => size[1] * (north - value) / (north - south);
+  ctx.drawImage(img, x(sw.x), y(ne.y), x(ne.x) - x(sw.x), y(sw.y) - y(ne.y));
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(surface.canvas, 0, 0);
+  ctx.globalAlpha = 1;
+
+  function strokeLine(line, style, width) {
+    ctx.beginPath();
+    for (const [index, latlng] of line.entries()) {
+      const point = projection.project(L.latLng(latlng));
+      if (index === 0) ctx.moveTo(x(point.x), y(point.y));
+      else ctx.lineTo(x(point.x), y(point.y));
+    }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+  const scale = Math.max(1, size[0] / 1000);
+  strokeLine(outline, '#101722', 4 * scale);
+  strokeLine(road, '#efcc7e', 3 * scale);
+  const inset = 12 * scale;
+  ctx.font = `bold ${17 * scale}px Inter, sans-serif`;
+  const detail = `${date} · ${time} · ${stage} ft ${datum}`;
+  const badgeWidth = Math.min(size[0] - inset * 2, Math.max(246 * scale, ctx.measureText(detail).width + inset * 2));
+  ctx.fillStyle = '#111826';
+  ctx.fillRect(inset, inset, badgeWidth, 64 * scale);
+  ctx.fillStyle = '#edf4ff';
+  ctx.fillText(`Benny’s Landing · ${mode === 'depth' ? 'Flood Depth' : 'Flood Stages'}`,
+    inset * 2, 37 * scale, badgeWidth - inset * 2);
+  ctx.font = `${13 * scale}px Inter, sans-serif`;
+  ctx.fillText(detail, inset * 2, 57 * scale, badgeWidth - inset * 2);
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#111826';
+  ctx.lineWidth = 3;
+  const credit = 'USGS 3DEP · NJ aerial imagery · Stone Harbor gauge';
+  ctx.strokeText(credit, size[0] - inset, size[1] - inset);
+  ctx.fillText(credit, size[0] - inset, size[1] - inset);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('Frame export failed');
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.download = name;
+  link.href = href;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 2000);
+}
+
 function initMap(data) {
   const map = L.map('map', {
     minZoom: 11, maxZoom: 20, zoomSnap: 0.25, zoomDelta: 0.5, zoomControl: false,
@@ -221,29 +319,30 @@ function initMap(data) {
   map.createPane('mask').style.zIndex = 401;
   map.createPane('flood').style.zIndex = 410;
   map.createPane('outlines').style.zIndex = 420;
+  map.createPane('roadsPane').style.zIndex = 440;
 
   const aerial = L.imageOverlay('nj-aerial.webp', data.aerialBounds, {
     pane: 'aerial', alt: 'New Jersey aerial imagery',
   });
   let streets = L.esri?.Vector?.vectorTileLayer(
-    'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer', {pane: 'tilePane'},
+    'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer',
+    {pane: 'tilePane', style: styleStreetMap},
   );
+  const transportation = streets ? window.ShorelyRoadLabels?.createLayer({pane: 'roadsPane'}) : null;
   function activateBase(useStreet) {
     if (useStreet && streets) streets.addTo(map);
     else if (streets && map.hasLayer(streets)) map.removeLayer(streets);
-    byId('streets').setAttribute('aria-pressed', Boolean(useStreet && streets));
-    byId('aerial').setAttribute('aria-pressed', !useStreet || !streets);
+    byId('satellite-toggle').checked = !useStreet || !streets;
     aerial.addTo(map);
+    if (transportation && useStreet && streets) transportation.addTo(map);
+    else if (transportation) map.removeLayer(transportation);
   }
   if (streets) {
     streets.once('error', () => {
       map.removeLayer(streets);
       streets = null;
-      byId('streets').disabled = true;
       activateBase(false);
     });
-  } else {
-    byId('streets').disabled = true;
   }
 
   const outline = data.views.overview.outline;
@@ -259,12 +358,12 @@ function initMap(data) {
 
   const layers = Object.fromEntries(Object.entries(data.views).map(([name, spec]) => {
     const mapLabels = data.labels.filter(label => label.view === name &&
-      (name !== 'road' || label.text !== 'Benny’s Landing Rd'));
+      !label.route && (name !== 'road' || label.text !== 'Benny’s Landing Rd'));
     const placeLabels = L.layerGroup(mapLabels.map(label => {
-      const style = label.water ? ' is-water' : label.route ? ' is-route' : '';
+      const style = label.water ? ' is-water' : '';
       return L.marker(label.position, {
         interactive: false, keyboard: false,
-        icon: L.divIcon({className: `map-label${style}`, html: label.text, iconSize: [label.route ? 51 : 130, 22]}),
+        icon: L.divIcon({className: `map-label${style}`, html: label.text, iconSize: [130, 22]}),
       });
     }));
     return [name, {surface: new DepthSurface(spec), labels: placeLabels, fit: L.latLngBounds(spec.outline)}];
@@ -274,12 +373,24 @@ function initMap(data) {
   let index = storm.peakIndex;
   let playback = null;
   let speed = 1;
+  let datum = 'navd';
+  let mode = 'depth';
   let started = false;
   let view;
   let query;
   let repaintPending = false;
-  const mobile = window.matchMedia('(max-width:990px), (max-width:1280px) and (any-pointer:coarse)');
+  const mobile = window.matchMedia('(max-width:990px), (max-width:1366px) and (any-pointer:coarse), (max-height:560px) and (pointer:coarse)');
   const closePanels = initMobilePanels();
+  const rail = byId('rightRail');
+  const desktopRailParent = rail.parentElement;
+  const desktopRailAnchor = rail.nextSibling;
+  function mountRail() {
+    if (mobile.matches) byId('mobileRailMount').append(rail);
+    else desktopRailParent.insertBefore(rail, desktopRailAnchor);
+    closePanels();
+  }
+  mobile.addEventListener('change', mountRail);
+  mountRail();
   const points = L.layerGroup();
   const frame = () => storm.frames[index];
 
@@ -307,8 +418,10 @@ function initMap(data) {
     surface.canvas.style.opacity = Number(controls.opacity.value) / 100;
     surface.addTo(map);
     labels.addTo(map);
-    controls.road.setAttribute('aria-pressed', view === 'road');
-    controls.overview.setAttribute('aria-pressed', view === 'overview');
+    for (const name of ['road', 'overview']) {
+      controls[name].setAttribute('aria-pressed', view === name);
+      byId(`mobile-view-${name}`).setAttribute('aria-pressed', view === name);
+    }
     togglePoints();
     closePanels();
     try {
@@ -350,20 +463,39 @@ function initMap(data) {
     controls.readout.textContent = text.textContent;
   }
 
+  function displayedLevel(level) {
+    return ((level + (datum === 'mllw' ? mllwOffset : 0)) / 100).toFixed(2);
+  }
+
+  function placeBubble() {
+    const sliderRect = controls.slider.getBoundingClientRect();
+    const dock = byId('timelineDock').getBoundingClientRect();
+    const bubble = byId('timelineBubble');
+    const half = bubble.offsetWidth / 2;
+    const pointer = sliderRect.left - dock.left + 13 +
+      (sliderRect.width - 26) * index / (storm.frames.length - 1);
+    const center = Math.max(half + 5, Math.min(dock.width - half - 5, pointer));
+    bubble.style.setProperty('--current-position', `${center}px`);
+    bubble.style.setProperty('--bubble-arrow', `${50 + (pointer - center) / (2 * half) * 100}%`);
+  }
+
   function renderFrame() {
     const current = frame();
-    layers[view].surface.render(current.level);
+    layers[view].surface.render(current.level, mode);
     const time = `${localTime(current.time)} ${storm.zone}`;
-    byId('event-clock').textContent = time;
-    byId('gauge-value').textContent = `${(current.level / 100).toFixed(2)} ft`;
-    byId('road-max').textContent = current.roadMax ? `~${(current.roadMax / 100).toFixed(1)} ft` : '0 ft';
+    const parts = Object.fromEntries(dayFormat.formatToParts(new Date(current.time)).map(part => [part.type, part.value]));
+    const day = `${parts.weekday} ${parts.day}`;
+    const stage = displayedLevel(current.level);
+    byId('event-clock').textContent = `${day} · ${localTime(current.time)}`;
+    byId('gauge-value').textContent = `${stage} ft`;
+    byId('timelineBubble').title = `${time} · ${stage} ft ${datum === 'mllw' ? 'MLLW' : 'NAVD88'} · Road max ~${(current.roadMax / 100).toFixed(1)} ft`;
     controls.slider.value = index;
-    controls.slider.setAttribute('aria-valuetext', `${time}, ${(current.level / 100).toFixed(2)} feet NAVD88`);
+    controls.slider.setAttribute('aria-valuetext', `${time}, ${stage} feet ${datum === 'mllw' ? 'MLLW' : 'NAVD88'}`);
     if (query) {
       updateQuery();
       query.time.textContent = time;
     }
-    gaugeChart(storm, index);
+    placeBubble();
   }
 
   function scheduleRepaint() {
@@ -378,7 +510,7 @@ function initMap(data) {
   function pause() {
     clearInterval(playback);
     playback = null;
-    controls.play.textContent = '▶';
+    controls.play.firstElementChild.className = 'playIcon playTriangle';
     controls.play.setAttribute('aria-label', 'Play replay');
   }
 
@@ -388,7 +520,7 @@ function initMap(data) {
       started = true;
       scheduleRepaint();
     }
-    controls.play.textContent = '❚❚';
+    controls.play.firstElementChild.className = 'playIcon pauseIcon';
     controls.play.setAttribute('aria-label', 'Pause replay');
     playback = setInterval(() => {
       index++;
@@ -407,18 +539,17 @@ function initMap(data) {
       button.setAttribute('aria-pressed', name === event.id);
     }
     controls.slider.max = storm.frames.length - 1;
-    controls.crest.textContent = `Crest ${crestTime(storm)}`;
-    controls.crest.setAttribute('aria-label', `Jump to crest, ${crestTime(storm)} ${storm.zone}`);
-    const ticks = [0, storm.peakIndex, storm.frames.length - 1];
-    byId('gauge-ticks').replaceChildren(...ticks.map(i => {
-      const tick = document.createElement('span');
-      tick.textContent = localTime(storm.frames[i].time);
-      return tick;
-    }));
+    controls.slider.style.setProperty('--stage-gradient', stageGradient(storm));
+    const date = dateFormat.format(new Date(storm.crest[0]));
+    const clock = `${crestTime(storm)} ${storm.zone}`;
+    byId('past-date').value = date;
+    byId('past-date').title = `Crest ${clock}`;
+    byId('previous-event').disabled = event === data.events[0];
+    byId('next-event').disabled = event === data.events[data.events.length - 1];
     scheduleRepaint();
   }
 
-  controls.menu.replaceChildren(new Option('Road points', ''));
+  controls.menu.replaceChildren(new Option('Choose road point', ''));
   for (const point of data.roadPoints) {
     const icon = L.divIcon({
       className: `sample-icon${point.peak ? ' is-active' : ''}`,
@@ -432,19 +563,29 @@ function initMap(data) {
     controls.menu.add(new Option(`${point.id} · ${point.distanceFt.toLocaleString('en-US')} ft`, point.id));
   }
 
-  controls.menu.addEventListener('change', () => {
+  function showRoadPoint() {
     const point = data.roadPoints.find(item => item.id === controls.menu.value);
-    if (point) {
-      if (view !== 'road') setView('road');
-      closePanels();
-      openQuery(point.position, point);
+    if (!point) {
+      controls.menu.focus();
+      return;
     }
+    if (view !== 'road') setView('road');
+    closePanels();
+    openQuery(point.position, point);
+  }
+  controls.menu.addEventListener('change', showRoadPoint);
+  byId('show-road-point').addEventListener('click', showRoadPoint);
+  byId('clear-road-point').addEventListener('click', () => {
+    controls.menu.value = '';
+    map.closePopup();
   });
   for (const name of ['road', 'overview']) {
-    controls[name].addEventListener('click', () => {
-      if (view !== name) controls.menu.value = '';
-      setView(name);
-    });
+    for (const button of [controls[name], byId(`mobile-view-${name}`)]) {
+      button.addEventListener('click', () => {
+        if (view !== name) controls.menu.value = '';
+        setView(name);
+      });
+    }
   }
   controls.opacity.addEventListener('input', () => {
     byId('opacity-value').value = `${controls.opacity.value}%`;
@@ -460,12 +601,14 @@ function initMap(data) {
     controls.speed.setAttribute('aria-label', `Playback speed, ${speed} times`);
     if (wasPlaying) play();
   });
-  controls.crest.addEventListener('click', () => {
+  function step(amount) {
     pause();
-    index = storm.peakIndex;
-    started = false;
+    index = Math.max(0, Math.min(index + amount, storm.frames.length - 1));
+    started = true;
     scheduleRepaint();
-  });
+  }
+  byId('timelineStepBack').addEventListener('click', () => step(-10));
+  byId('timelineStepForward').addEventListener('click', () => step(10));
   controls.slider.addEventListener('input', () => {
     pause();
     index = Number(controls.slider.value);
@@ -473,10 +616,50 @@ function initMap(data) {
     scheduleRepaint();
   });
   for (const event of data.events) {
-    eventButtons[event.id].addEventListener('click', () => setEvent(event));
+    const button = eventButtons[event.id];
+    button.style.setProperty('--day-gradient', stageGradient(event));
+    button.title = `Crest ${crestTime(event)} ${event.zone}`;
+    button.addEventListener('click', () => setEvent(event));
   }
-  byId('streets').addEventListener('click', () => activateBase(true));
-  byId('aerial').addEventListener('click', () => activateBase(false));
+  byId('previous-event').addEventListener('click', () => setEvent(data.events[0]));
+  byId('next-event').addEventListener('click', () => setEvent(data.events[1]));
+  const dateDialog = byId('dateDialog');
+  byId('choose-date').addEventListener('click', () => dateDialog.showModal());
+  for (const button of document.querySelectorAll('[data-replay]')) {
+    button.addEventListener('click', () => {
+      const event = data.events.find(item => item.id === button.dataset.replay);
+      setEvent(event);
+      if (dateDialog.open) dateDialog.close();
+    });
+  }
+  for (const choice of ['navd', 'mllw']) {
+    byId(`datum-${choice}`).addEventListener('click', () => {
+      datum = choice;
+      for (const option of ['navd', 'mllw']) {
+        const button = byId(`datum-${option}`);
+        button.classList.toggle('active', option === choice);
+        button.setAttribute('aria-pressed', option === choice);
+      }
+      for (const event of data.events) {
+        byId(`${event.id}-crest-value`).textContent = `${displayedLevel(event.peak)} ft`;
+      }
+      scheduleRepaint();
+    });
+  }
+  for (const choice of ['depth', 'stage']) {
+    byId(`${choice}-mode`).addEventListener('click', () => {
+      mode = choice;
+      for (const option of ['depth', 'stage']) {
+        const button = byId(`${option}-mode`);
+        button.classList.toggle('active', option === choice);
+        button.setAttribute('aria-pressed', option === choice);
+        byId(`${option}-legend`).hidden = option !== choice;
+      }
+      byId('legendTitle').textContent = choice === 'depth' ? 'Flood Depth' : 'Flood Stages';
+      scheduleRepaint();
+    });
+  }
+  byId('satellite-toggle').addEventListener('change', event => activateBase(!event.target.checked));
   byId('zoom-in').addEventListener('click', () => map.zoomIn());
   byId('zoom-out').addEventListener('click', () => map.zoomOut());
   byId('reset-map').addEventListener('click', () => fitView(true));
@@ -485,13 +668,42 @@ function initMap(data) {
     if (query?.popup === popup) query = null;
   });
 
+  setupHelp();
   setView('overview');
   setEvent(storm);
   activateBase(Boolean(streets));
-  new ResizeObserver(scheduleRepaint).observe(byId('gauge-chart'));
-  for (const control of [...Object.values(controls), ...Object.values(eventButtons)]) {
-    if ('disabled' in control) control.disabled = false;
-  }
+  new ResizeObserver(scheduleRepaint).observe(byId('timelineDock'));
+
+  const exportDialog = byId('exportDialog');
+  byId('export-map').addEventListener('click', () => {
+    pause();
+    exportDialog.showModal();
+  });
+  byId('export-frame').addEventListener('click', async () => {
+    const button = byId('export-frame');
+    const label = button.textContent;
+    button.disabled = true;
+    try {
+      const surface = layers[view].surface;
+      await surface.load();
+      surface.render(frame().level, mode);
+      const date = dateFormat.format(new Date(frame().time));
+      const time = `${localTime(frame().time)} ${storm.zone}`;
+      await downloadFrame({
+        aerial, surface, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
+        stage: displayedLevel(frame().level), mode, opacity: Number(controls.opacity.value) / 100,
+        name: `bennys-landing-${storm.id}-${frame().time.slice(11, 16).replace(':', '')}.png`,
+      });
+      exportDialog.close();
+    } catch (error) {
+      console.error(error);
+      button.textContent = 'Retry frame export';
+    } finally {
+      button.disabled = false;
+      if (!exportDialog.open) button.textContent = label;
+    }
+  });
+
 }
 
 fetch('replay.json').then(response => {
