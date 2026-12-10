@@ -193,6 +193,7 @@ input[type="range"]{display:block;width:100%;margin:0}
   .leaflet-container .leaflet-control-scale{display:none}
   .shorely-depth-popup{--depth-card-width:min(320px,calc(100vw - var(--mobile-left) - var(--mobile-right) - 16px))}
   .leaflet-container .shorely-depth-popup .leaflet-popup-close-button{width:44px;height:44px}
+  .depth-query-popup .address-match{margin-inline:30px}
   @media (orientation:landscape) and (max-height:500px) {
     #app{--mobile-dock:84px}
     #timelineBubble{height:30px;bottom:calc(100% + 4px)}
