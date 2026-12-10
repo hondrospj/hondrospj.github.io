@@ -19,10 +19,11 @@ const depthColors = [
   [19, 47, 132], [11, 30, 91], [5, 14, 51],
 ];
 const BRIDGE = 32764;
+const OPEN_WATER = 32766;
 const noDepth = {
   [BRIDGE]: 'Bridge deck · depth unavailable',
   32765: 'Lidar gap · depth unavailable',
-  32766: 'Existing water · depth unavailable',
+
   32767: 'Outside the outlined area.',
 };
 
@@ -96,7 +97,7 @@ function setupHelp() {
   const sections = {
     tour: ['Flood Mapper Tour', 'Choose September 26 or Thanksgiving. Press play or drag the timeline. Tap the map to query depth.'],
     replay: ['Flood Data', 'Two 2026 crests from the USGS Stone Harbor gauge. The outlined area shows estimated flooding around Benny’s Landing.'],
-    overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it.'],
+    overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it. Dark blue marks existing open water. “Very deep” is the open-water display category; bathymetry is unavailable.'],
     datum: ['Vertical Datum', 'NAVD88 is the elevation datum for the lidar and observations. The MLLW display uses the NWS 2.66 ft gauge offset. Road depths use the same terrain and gauge data in either display.'],
     interval: ['Interval', 'Each frame uses one six-minute gauge reading. The replay spans three hours on either side of the crest.'],
     layers: ['Layers', 'Use Satellite for aerial imagery. Switch between the full study area and road detail, or toggle road points.'],
@@ -216,6 +217,7 @@ class DepthSurface extends L.ImageOverlay {
     const row = Math.floor((north - point.y) / (north - south) * height);
     const cell = row * width + col;
     const elevation = this.ground[cell];
+    if (elevation === OPEN_WATER) return {label: 'Very deep', note: 'Open water · depth unavailable'};
     if (elevation >= BRIDGE) return noDepth[elevation];
     const depth = depthAt(level, elevation, this.connection[cell]);
     return depth ? `~${(depth / 100).toFixed(1)} ft estimated depth` : 'No modeled tidal flooding at this time.';
@@ -244,9 +246,10 @@ function styleStreetMap(style) {
   };
 }
 
-async function downloadFrame({aerial, surface, extent, outline, road, date, time, datum, stage, mode, opacity, name}) {
+async function downloadFrame({aerial, water, surface, extent, outline, road, date, time, datum, stage, mode, opacity, name}) {
   const img = aerial.getElement();
-  await img.decode();
+  const waterImage = water.getElement();
+  await Promise.all([img.decode(), waterImage.decode()]);
   const projection = L.CRS.EPSG3857;
   const [west, south, east, north] = extent;
   const [fullWest, fullSouth, fullEast, fullNorth] = surface.spec.meters;
@@ -270,6 +273,7 @@ async function downloadFrame({aerial, surface, extent, outline, road, date, time
   const x = value => size[0] * (value - west) / (east - west);
   const y = value => size[1] * (north - value) / (north - south);
   ctx.drawImage(img, x(sw.x), y(ne.y), x(ne.x) - x(sw.x), y(sw.y) - y(ne.y));
+  ctx.drawImage(waterImage, ...crop, 0, 0, ...size);
   ctx.globalAlpha = opacity;
   ctx.drawImage(surface.canvas, ...crop, 0, 0, ...size);
   ctx.globalAlpha = 1;
@@ -331,6 +335,7 @@ function initMap(data) {
   map.createPane('aerial').style.zIndex = 190;
   map.createPane('streetFallback').style.zIndex = 195;
   map.createPane('mask').style.zIndex = 401;
+  map.createPane('openWater').style.zIndex = 408;
   map.createPane('flood').style.zIndex = 410;
   map.createPane('outlines').style.zIndex = 420;
   map.createPane('roadsPane').style.zIndex = 440;
@@ -387,6 +392,9 @@ function initMap(data) {
   }).addTo(map);
 
   const surface = new DepthSurface(data.views.overview);
+  const water = L.imageOverlay('open-water.webp', data.views.overview.bounds, {
+    pane: 'openWater', alt: '',
+  });
   const layers = Object.fromEntries(Object.entries(data.views).map(([name, spec]) => {
     const mapLabels = data.labels.filter(label => label.view === name &&
       !label.route && (name !== 'road' || label.text !== 'Benny’s Landing Rd'));
@@ -453,32 +461,40 @@ function initMap(data) {
 
   function updateQuery() {
     if (!query) return;
-    const {point, position, value} = query;
+    const {point, position, value, note, time} = query;
     const level = frame().level;
+    let result;
     if (point) {
       const depth = depthAt(level, point.ground, point.connection);
-      value.textContent = depth ? `~${(depth / 100).toFixed(1)} ft estimated depth` : 'No modeled tidal flooding at this time.';
+      result = depth ? `~${(depth / 100).toFixed(1)} ft estimated depth` : 'No modeled tidal flooding at this time.';
     } else {
-      value.textContent = surface.query(position, level);
+      result = surface.query(position, level);
     }
+    const detail = typeof result === 'object' ? result : null;
+    value.textContent = detail ? detail.label : result;
+    note.hidden = !detail;
+    note.textContent = detail?.note ?? '';
+    time.hidden = Boolean(detail);
   }
 
   function openQuery(position, point) {
     map.closePopup();
     const text = document.createElement('div');
     const value = document.createElement('strong');
+    const note = document.createElement('small');
     const time = document.createElement('small');
     if (point) {
       text.append(`Point ${point.id} · ${point.distanceFt.toLocaleString('en-US')} ft from Bayberry Dr`,
         document.createElement('br'));
     }
-    text.append(value, document.createElement('br'), time);
-    const popup = L.popup({offset: [0, -8], maxWidth: 230})
-      .setLatLng(position).setContent(text).openOn(map);
-    query = {popup, point, position, value, time};
+    text.append(value, document.createElement('br'), note, time);
+    const popup = L.popup({offset: [0, -8], minWidth: 160, maxWidth: 230})
+      .setLatLng(position).setContent(text);
+    query = {popup, point, position, value, note, time};
     updateQuery();
     time.textContent = `${localTime(frame().time)} ${storm.zone}`;
-    controls.readout.textContent = text.textContent;
+    popup.openOn(map);
+    controls.readout.textContent = text.innerText;
   }
 
   function displayedLevel(level) {
@@ -688,13 +704,14 @@ function initMap(data) {
 
   setupHelp();
   setView('overview');
+  water.addTo(map);
   surface.setOpacity(Number(controls.opacity.value) / 100).addTo(map);
   setEvent(storm);
   activateBase(Boolean(streets));
   new ResizeObserver(scheduleRepaint).observe(byId('timelineDock'));
   const replayControls = [controls.play, controls.speed, controls.slider, byId('timelineStepBack'),
     byId('timelineStepForward'), byId('export-frame')];
-  surface.preload().then(() => {
+  Promise.all([surface.preload(), water.getElement().decode()]).then(() => {
     renderFrame();
     for (const control of replayControls) control.disabled = false;
     byId('replay-loading').hidden = true;
@@ -719,7 +736,7 @@ function initMap(data) {
       const date = dateFormat.format(new Date(frame().time));
       const time = `${localTime(frame().time)} ${storm.zone}`;
       await downloadFrame({
-        aerial, surface, extent: layers[view].extent, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
+        aerial, water, surface, extent: layers[view].extent, outline, road: data.roadLine, date, time, datum: datum === 'mllw' ? 'MLLW' : 'NAVD88',
         stage: displayedLevel(frame().level), mode, opacity: Number(controls.opacity.value) / 100,
         name: `bennys-landing-${storm.id}-${frame().time.slice(11, 16).replace(':', '')}.png`,
       });
