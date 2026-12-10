@@ -102,7 +102,7 @@ function initMobilePanels() {
 function setupHelp() {
   const sections = {
     replay: ['Flood Data'],
-    overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it. Dark blue marks existing open water. “Very deep” is the open-water display category; bathymetry is unavailable.'],
+    overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it. Dark blue marks existing open water. “Very Deep” is the open-water display category; bathymetry is unavailable.'],
     datum: ['Vertical Datum', 'NAVD88 is the elevation datum for the lidar and observations. The MLLW display uses the NWS 2.66 ft gauge offset. Road depths use the same terrain and gauge data in either display.'],
     layers: ['Layers', 'Switch to satellite imagery or toggle road names. Tap the map to check depth.'],
   };
@@ -744,7 +744,7 @@ function initMap(data) {
     if (sample === undefined) depth = {label: 'N/A', note: failed ? 'Depth unavailable.' : 'Loading depth…'};
     else {
       const elevation = (sample << 16) >> 16;
-      if (elevation === OPEN_WATER) depth = {label: 'Very deep', note: 'Open water · depth unavailable'};
+      if (elevation === OPEN_WATER) depth = {label: 'Very Deep'};
       else if (elevation >= BRIDGE) depth = {label: 'N/A', note: noDepth[elevation]};
       else depth = {depth: depthAt(frame().level, elevation, sample >> 16)};
     }
