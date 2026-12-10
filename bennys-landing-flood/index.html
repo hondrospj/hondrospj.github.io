@@ -18,12 +18,12 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://hondrospj.github.io/bennys-landing-flood/">
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=9">
   <script defer src="vendor/leaflet.js"></script>
   <script defer src="vendor/esri-leaflet.js"></script>
   <script defer src="vendor/esri-leaflet-vector.js"></script>
   <script defer src="road-labels.js"></script>
-  <script defer src="map.js?v=8"></script>
+  <script defer src="map.js?v=9"></script>
   <title>Benny’s Landing Flood Mapper · 2026 crest replays</title>
 </head>
 <body>
@@ -41,23 +41,17 @@
     <aside id="leftPanel" aria-label="Flood controls">
       <button id="mobileControlsClose" type="button" aria-label="Close controls">×</button>
       <section class="panel-card compact-card data-source-card">
-        <div class="section-title"><h2>Flood Data</h2><button class="help-btn" type="button" data-help="replay" aria-label="About flood data">?</button></div>
-        <div class="button-grid-2"><span class="active display-option">Past</span></div>
-      </section>
-
-      <section id="calendarCard" class="panel-card compact-card calendar-card">
-        <div class="section-title"><h2>Past Date</h2><button id="choose-date" class="choose-date" type="button" aria-haspopup="dialog">▦ <span>Choose date</span></button></div>
-        <div class="day-nav">
-          <button id="previous-event" type="button" aria-label="Previous replay">‹</button>
-          <output id="past-date">Sep 26, 2026</output>
-          <button id="next-event" type="button" aria-label="Next replay">›</button>
+        <div class="section-title"><h2>Flood Data</h2><button class="help-btn" type="button" data-help="replay" aria-label="Flood data and sources">?</button></div>
+        <div class="button-grid-2" role="group" aria-label="Flood event">
+          <button id="event-september" type="button" aria-pressed="true">September Flood</button>
+          <button id="event-thanksgiving" type="button" aria-pressed="false">Thanksgiving Flood</button>
         </div>
       </section>
 
       <section class="panel-card compact-card overlay-card">
         <div class="section-title"><h2>Overlay</h2><button class="help-btn" type="button" data-help="overlay" aria-label="About overlays">?</button></div>
         <div class="button-grid-2">
-          <button id="depth-mode" class="active" type="button" aria-pressed="true">Flood Depth</button>
+          <button id="depth-mode" type="button" aria-pressed="true">Flood Depth</button>
           <button id="stage-mode" type="button" aria-pressed="false">Flood Stages</button>
         </div>
       </section>
@@ -66,7 +60,7 @@
         <div class="section-title"><h2>Datum</h2><button class="help-btn" type="button" data-help="datum" aria-label="About vertical datum">?</button></div>
         <div class="button-grid-2">
           <button id="datum-mllw" type="button" aria-pressed="false">MLLW</button>
-          <button id="datum-navd" class="active" type="button" aria-pressed="true">NAVD88</button>
+          <button id="datum-navd" type="button" aria-pressed="true">NAVD88</button>
         </div>
       </section>
 
@@ -78,18 +72,6 @@
         </div>
       </section>
 
-      <section class="panel-card compact-card timeline-resolution-card">
-        <div class="section-title"><h2>Interval</h2><button class="help-btn" type="button" data-help="interval" aria-label="About the playback interval">?</button></div>
-        <div class="button-grid-2"><span class="active display-option">6-Min</span></div>
-      </section>
-
-      <section class="panel-card compact-card layers-card mobile-layer-card" aria-label="Mobile map controls">
-        <div class="section-title"><h2>Map View</h2></div>
-        <div class="button-grid-2">
-          <button id="mobile-view-overview" type="button" aria-pressed="true">Marsh</button>
-          <button id="mobile-view-road" type="button" aria-pressed="false">Road</button>
-        </div>
-      </section>
     <section id="legendDock" class="panel-card compact-card legend-card" aria-label="Map key">
       <div class="section-title"><h2 id="legendTitle">Flood Depth</h2><button class="help-btn" type="button" data-help="overlay" aria-label="About the flood key">?</button></div>
       <div id="depth-legend">
@@ -115,51 +97,23 @@
     </div>
 
     <aside id="rightRail" aria-label="Layers and tools">
-      <button id="mapperTutorialBtn" class="mapper-tutorial-launch" type="button" data-help="tour">Take the Flood Mapper Tour</button>
       <section class="panel-card layers-card">
         <div class="section-title"><h2>Layers</h2><button class="help-btn" type="button" data-help="layers" aria-label="About map layers">?</button></div>
         <div class="layer-list">
-          <details class="layer-group">
-            <summary>Transportation<span class="layer-group-icon" aria-hidden="true"></span></summary>
-            <label class="layer-item">Road Depth Points<input id="show-points" type="checkbox" role="switch" checked></label>
-          </details>
-          <details class="layer-group">
-            <summary>Base Map<span class="layer-group-icon" aria-hidden="true"></span></summary>
-            <label class="layer-item">Satellite<input id="satellite-toggle" type="checkbox" role="switch"></label>
-          </details>
-          <details class="layer-group">
-            <summary>Study Area<span class="layer-group-icon" aria-hidden="true"></span></summary>
-            <div class="button-grid-2">
-              <button id="view-overview" type="button" aria-pressed="true">Marsh</button>
-              <button id="view-road" type="button" aria-pressed="false">Road</button>
-            </div>
-          </details>
+          <label class="layer-item">Satellite<input id="satellite-toggle" type="checkbox" role="switch"></label>
+          <label class="layer-item">Road Names<input id="road-names" type="checkbox" role="switch" checked></label>
+          <label class="layer-item">Road Depth Points<input id="show-points" type="checkbox" role="switch"></label>
+          <label class="layer-item">Road Detail<input id="road-detail" type="checkbox" role="switch"></label>
         </div>
-      </section>
-
-      <section class="panel-card point-card">
-        <h2>Find a Benny’s Landing Road Depth</h2>
-        <label for="road-point">ROAD POINT</label>
-        <select id="road-point"><option>Choose road point</option></select>
-        <div class="point-actions"><button id="show-road-point" type="button">Show Road Point</button><button id="clear-road-point" type="button">CLEAR</button></div>
-        <output id="readout" class="sr-only" aria-live="polite"></output>
       </section>
 
       <section class="panel-card export-card">
         <button id="export-map" type="button" aria-haspopup="dialog">Export Map</button>
       </section>
-
-      <section class="panel-card top-tide-card">
-        <h2>Crest Replays</h2>
-        <button type="button" class="top-tide-row" data-replay="thanksgiving"><span>#1</span><strong>Nov 26, 2026</strong><span id="thanksgiving-crest-value">6.26 ft</span></button>
-        <button type="button" class="top-tide-row" data-replay="september"><span>#2</span><strong>Sep 26, 2026</strong><span id="september-crest-value">5.78 ft</span></button>
-        <button type="button" class="top-tide-more" data-help="sources"><b>+</b> Data &amp; sources</button>
-      </section>
     </aside>
 
     <header id="nwwMobileUtilities" aria-label="Map actions">
       <div class="nww-mobile-actions">
-        <button id="mobileMapperTutorialBtn" type="button" data-help="tour"><span class="nww-mobile-icon nww-mobile-icon--tour" aria-hidden="true">?</span><span>Tour</span></button>
         <button id="mobileControlsToggle" type="button" aria-expanded="false" aria-controls="leftPanel"><span class="nww-mobile-icon nww-mobile-icon--controls" aria-hidden="true"><i></i><i></i><i></i></span><span>Controls</span></button>
         <button id="nwwMobileLegendToggle" type="button" aria-expanded="false" aria-controls="legendDock"><span class="nww-mobile-icon nww-mobile-icon--legend" aria-hidden="true"><i></i><i></i><i></i></span><span>Legend</span></button>
       </div>
@@ -173,9 +127,11 @@
         <button id="timelineStepBack" disabled class="timeline-step" type="button" aria-label="Back one hour">−1h</button>
         <button id="timelineStepForward" disabled class="timeline-step" type="button" aria-label="Forward one hour">+1h</button>
       </div>
-      <div id="timelineDayTabs" class="timeline-days" role="group" aria-label="Replay dates">
-        <button id="event-september" class="timeline-day" type="button" aria-pressed="true">Sept. 26</button>
-        <button id="event-thanksgiving" class="timeline-day" type="button" aria-pressed="false">Thanksgiving</button>
+      <div id="timelineDayTabs" class="timeline-days">
+        <select id="timeline-event" class="timeline-day" aria-label="Crest replay date">
+          <option value="september">Sep 26, 2026</option>
+          <option value="thanksgiving">Nov 26, 2026</option>
+        </select>
       </div>
       <div class="timeline-trackRow">
         <input id="hourSlider" disabled type="range" min="0" max="61" value="30" step="1" aria-label="Replay time">
@@ -200,13 +156,6 @@
         <p class="sources"><a href="https://waterdata.usgs.gov/monitoring-location/USGS-01411360/">USGS gauge</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-09-26T11%3A00%3A00Z%2F2026-09-26T16%3A00%3A00Z&amp;limit=1000&amp;f=json">Sept. 26 readings</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-11-26T00%3A00%3A00Z%2F2026-11-28T05%3A00%3A00Z&amp;limit=1000&amp;f=json">Thanksgiving readings</a> <a href="https://www.sciencebase.gov/catalog/item/606d079fd34e670a7d5d6eaa">USGS 3DEP lidar</a> <a href="https://www.nj.gov/njgin/edata/roads/">NJ road centerlines</a> <a href="https://www.nj.gov/njgin/edata/imagery/">NJ imagery</a> <a href="https://www.fws.gov/program/national-wetlands-inventory/wetlands-data">USFWS wetlands</a></p>
       <p><a href="https://water.noaa.gov/gauges/SHBN4">NWS flood categories</a></p>
     </template>
-    <dialog id="dateDialog" class="mapper-dialog" aria-label="Choose a past date">
-      <div class="dialog-head"><h2>Choose a Past Date</h2><form method="dialog"><button type="submit" aria-label="Close">×</button></form></div>
-      <div class="button-grid-2">
-        <button type="button" data-replay="september">Sep 26, 2026</button>
-        <button type="button" data-replay="thanksgiving">Thanksgiving</button>
-      </div>
-    </dialog>
     <dialog id="exportDialog" class="mapper-dialog" aria-label="Export map">
       <div class="dialog-head"><h2>Export Map</h2><form method="dialog"><button type="submit" aria-label="Close">×</button></form></div>
       <button id="export-frame" disabled type="button">Download frame (aerial PNG)</button>

@@ -2,9 +2,8 @@
 
 const byId = id => document.getElementById(id);
 const controls = {
-  road: byId('view-road'), overview: byId('view-overview'),
-  menu: byId('road-point'), readout: byId('readout'),
   points: byId('show-points'), opacity: byId('opacity'),
+  roadNames: byId('road-names'), roadDetail: byId('road-detail'), event: byId('timeline-event'),
   slider: byId('hourSlider'), play: byId('playBtn'), speed: byId('timelineSpeedBtn'),
 };
 const eventButtons = {
@@ -23,7 +22,6 @@ const OPEN_WATER = 32766;
 const noDepth = {
   [BRIDGE]: 'Bridge deck · depth unavailable',
   32765: 'Lidar gap · depth unavailable',
-
   32767: 'Outside the outlined area.',
 };
 
@@ -40,6 +38,13 @@ function crestTime(storm) {
 
 function depthAt(level, ground, connection) {
   return connection <= level ? Math.max(0, level - ground) : 0;
+}
+
+function formatDepth({depth, label, note}) {
+  if (depth === undefined) return {number: label, unit: '', note};
+  if (depth >= 100) return {number: (depth / 100).toFixed(2), unit: 'ft'};
+  if (depth > 0 && depth <= 10) return {number: '0–1.2', unit: 'in'};
+  return {number: String(Number((depth * .12).toFixed(1))), unit: 'in'};
 }
 
 // NWPS SHBN4 publishes these Stone Harbor levels in MLLW and a 2.66 ft
@@ -95,13 +100,10 @@ function initMobilePanels() {
 
 function setupHelp() {
   const sections = {
-    tour: ['Flood Mapper Tour', 'Choose September 26 or Thanksgiving. Press play or drag the timeline. Tap the map to query depth.'],
-    replay: ['Flood Data', 'Two 2026 crests from the USGS Stone Harbor gauge. The outlined area shows estimated flooding around Benny’s Landing.'],
+    replay: ['Flood Data'],
     overlay: ['Flood Depth & Stages', 'Flood Depth shows feet of water above ground. Flood Stages colors wet ground by the Stone Harbor gauge category when tidewater first reaches it. Dark blue marks existing open water. “Very deep” is the open-water display category; bathymetry is unavailable.'],
     datum: ['Vertical Datum', 'NAVD88 is the elevation datum for the lidar and observations. The MLLW display uses the NWS 2.66 ft gauge offset. Road depths use the same terrain and gauge data in either display.'],
-    interval: ['Interval', 'Each frame uses one six-minute gauge reading. The replay spans three hours on either side of the crest.'],
-    layers: ['Layers', 'Use Satellite for aerial imagery. Switch between the full study area and road detail, or toggle road points.'],
-    sources: ['Data & Sources', null],
+    layers: ['Layers', 'Tap the map to check depth. Turn on Road Detail to zoom in or Road Depth Points to show the fixed sample locations.'],
   };
   const dialog = byId('infoDialog');
   for (const button of document.querySelectorAll('[data-help]')) {
@@ -208,19 +210,20 @@ class DepthSurface extends L.ImageOverlay {
   }
 
   query(latlng, level) {
-    if (!this.ground) return 'Loading depth…';
+    if (!this.ground) return {label: 'N/A', note: 'Loading depth…'};
     const [west, south, east, north] = this.spec.meters;
     const {width, height} = this.spec;
     const point = L.CRS.EPSG3857.project(latlng);
-    if (point.x < west || point.x >= east || point.y <= south || point.y > north) return noDepth[32767];
+    if (point.x < west || point.x >= east || point.y <= south || point.y > north) {
+      return {label: 'N/A', note: noDepth[32767]};
+    }
     const col = Math.floor((point.x - west) / (east - west) * width);
     const row = Math.floor((north - point.y) / (north - south) * height);
     const cell = row * width + col;
     const elevation = this.ground[cell];
     if (elevation === OPEN_WATER) return {label: 'Very deep', note: 'Open water · depth unavailable'};
-    if (elevation >= BRIDGE) return noDepth[elevation];
-    const depth = depthAt(level, elevation, this.connection[cell]);
-    return depth ? `~${(depth / 100).toFixed(1)} ft estimated depth` : 'No modeled tidal flooding at this time.';
+    if (elevation >= BRIDGE) return {label: 'N/A', note: noDepth[elevation]};
+    return {depth: depthAt(level, elevation, this.connection[cell])};
   }
 }
 
@@ -347,7 +350,7 @@ function initMap(data) {
     'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer',
     {pane: 'tilePane', style: styleStreetMap},
   );
-  const transportation = streets ? window.ShorelyRoadLabels?.createLayer({pane: 'roadsPane'}) : null;
+  const transportation = window.ShorelyRoadLabels?.createLayer({pane: 'roadsPane'});
   const esriTiles = 'https://server.arcgisonline.com/ArcGIS/rest/services';
   const streetFallback = L.tileLayer(`${esriTiles}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, {
     pane: 'streetFallback', keepBuffer: 3, maxNativeZoom: 19, maxZoom: 20,
@@ -361,12 +364,10 @@ function initMap(data) {
     if (onStreet) {
       streetFallback.addTo(map);
       streets.addTo(map);
-      transportation?.addTo(map);
       map.removeLayer(aerialTiles);
     } else {
       aerialTiles.addTo(map);
       if (streets) map.removeLayer(streets);
-      if (transportation) map.removeLayer(transportation);
       map.removeLayer(streetFallback);
     }
     byId('satellite-toggle').checked = !onStreet;
@@ -398,14 +399,15 @@ function initMap(data) {
   const layers = Object.fromEntries(Object.entries(data.views).map(([name, spec]) => {
     const mapLabels = data.labels.filter(label => label.view === name &&
       !label.route && (name !== 'road' || label.text !== 'Benny’s Landing Rd'));
-    const placeLabels = L.layerGroup(mapLabels.map(label => {
-      const style = label.water ? ' is-water' : '';
-      return L.marker(label.position, {
+    const labels = L.layerGroup();
+    const roadLabels = L.layerGroup();
+    for (const label of mapLabels) {
+      L.marker(label.position, {
         interactive: false, keyboard: false,
-        icon: L.divIcon({className: `map-label${style}`, html: label.text, iconSize: [130, 22]}),
-      });
-    }));
-    return [name, {labels: placeLabels, fit: L.latLngBounds(spec.outline), extent: spec.meters}];
+        icon: L.divIcon({className: label.water ? 'map-label is-water' : 'map-label', html: label.text, iconSize: [130, 22]}),
+      }).addTo(label.water ? labels : roadLabels);
+    }
+    return [name, {labels, roadLabels, fit: L.latLngBounds(spec.outline), extent: spec.meters}];
   }));
 
   let storm = data.events[0];
@@ -441,60 +443,61 @@ function initMap(data) {
   }
 
   function togglePoints() {
-    if (view === 'road' && controls.points.checked) points.addTo(map);
+    if (controls.points.checked) points.addTo(map);
     else map.removeLayer(points);
   }
 
+  function toggleRoadNames() {
+    for (const layer of [layers[view].roadLabels, transportation]) {
+      if (!layer) continue;
+      if (controls.roadNames.checked) layer.addTo(map);
+      else map.removeLayer(layer);
+    }
+  }
+
   function setView(next) {
-    if (view) map.removeLayer(layers[view].labels);
+    if (view) {
+      map.removeLayer(layers[view].labels);
+      map.removeLayer(layers[view].roadLabels);
+    }
     map.closePopup();
     view = next;
+    controls.roadDetail.checked = view === 'road';
     fitView();
     layers[next].labels.addTo(map);
-    for (const name of ['road', 'overview']) {
-      controls[name].setAttribute('aria-pressed', view === name);
-      byId(`mobile-view-${name}`).setAttribute('aria-pressed', view === name);
-    }
-    togglePoints();
+    toggleRoadNames();
     closePanels();
   }
 
   function updateQuery() {
     if (!query) return;
-    const {point, position, value, note, time} = query;
+    const {point, position, value, unit, note} = query;
     const level = frame().level;
-    let result;
-    if (point) {
-      const depth = depthAt(level, point.ground, point.connection);
-      result = depth ? `~${(depth / 100).toFixed(1)} ft estimated depth` : 'No modeled tidal flooding at this time.';
-    } else {
-      result = surface.query(position, level);
-    }
-    const detail = typeof result === 'object' ? result : null;
-    value.textContent = detail ? detail.label : result;
-    note.hidden = !detail;
-    note.textContent = detail?.note ?? '';
-    time.hidden = Boolean(detail);
+    const result = formatDepth(point ? {depth: depthAt(level, point.ground, point.connection)} : surface.query(position, level));
+    value.textContent = result.number;
+    unit.textContent = result.unit;
+    unit.hidden = !result.unit;
+    note.textContent = result.note ?? '';
+    note.hidden = !result.note;
   }
 
   function openQuery(position, point) {
     map.closePopup();
-    const text = document.createElement('div');
-    const value = document.createElement('strong');
-    const note = document.createElement('small');
-    const time = document.createElement('small');
-    if (point) {
-      text.append(`Point ${point.id} · ${point.distanceFt.toLocaleString('en-US')} ft from Bayberry Dr`,
-        document.createElement('br'));
-    }
-    text.append(value, document.createElement('br'), note, time);
-    const popup = L.popup({offset: [0, -8], minWidth: 160, maxWidth: 230})
-      .setLatLng(position).setContent(text);
-    query = {popup, point, position, value, note, time};
+    const card = document.createElement('div');
+    card.className = 'depth-query-popup';
+    card.innerHTML = `<h3>Water Depth</h3>
+      <div class="depth-query-value"><strong class="depth-query-number"></strong><span class="depth-query-unit"></span></div>
+      <small class="depth-query-note"></small>`;
+    const popup = L.popup({
+      className: 'shorely-flood-popup shorely-depth-popup',
+      offset: [0, -5], minWidth: 0, maxWidth: 300,
+      autoPanPaddingTopLeft: mobile.matches ? [10, 62] : [byId('leftPanel').offsetWidth + 24, 86],
+      autoPanPaddingBottomRight: mobile.matches ? [10, 204] : [rail.offsetWidth + 24, 132],
+    }).setLatLng(position).setContent(card);
+    query = {popup, point, position, value: card.querySelector('.depth-query-number'),
+      unit: card.querySelector('.depth-query-unit'), note: card.querySelector('.depth-query-note')};
     updateQuery();
-    time.textContent = `${localTime(frame().time)} ${storm.zone}`;
     popup.openOn(map);
-    controls.readout.textContent = text.innerText;
   }
 
   function displayedLevel(level) {
@@ -525,10 +528,7 @@ function initMap(data) {
     byId('timelineBubble').title = `${time} · ${stage} ft ${datum === 'mllw' ? 'MLLW' : 'NAVD88'} · Road max ~${(current.roadMax / 100).toFixed(1)} ft`;
     controls.slider.value = index;
     controls.slider.setAttribute('aria-valuetext', `${time}, ${stage} feet ${datum === 'mllw' ? 'MLLW' : 'NAVD88'}`);
-    if (query) {
-      updateQuery();
-      query.time.textContent = time;
-    }
+    updateQuery();
     placeBubble();
   }
 
@@ -573,54 +573,23 @@ function initMap(data) {
       button.setAttribute('aria-pressed', name === event.id);
     }
     controls.slider.max = storm.frames.length - 1;
-    controls.slider.style.setProperty('--stage-gradient', stageGradient(storm));
-    const date = dateFormat.format(new Date(storm.crest[0]));
-    const clock = `${crestTime(storm)} ${storm.zone}`;
-    byId('past-date').value = date;
-    byId('past-date').title = `Crest ${clock}`;
-    byId('previous-event').disabled = event === data.events[0];
-    byId('next-event').disabled = event === data.events[data.events.length - 1];
+    const gradient = stageGradient(storm);
+    controls.slider.style.setProperty('--stage-gradient', gradient);
+    controls.event.style.setProperty('--day-gradient', gradient);
+    controls.event.value = event.id;
+    controls.event.title = `Crest ${crestTime(storm)} ${storm.zone}`;
     scheduleRepaint();
   }
 
-  controls.menu.replaceChildren(new Option('Choose road point', ''));
+  const pointIcon = L.divIcon({className: 'sample-icon', iconSize: [12, 12], iconAnchor: [6, 6]});
   for (const point of data.roadPoints) {
-    const icon = L.divIcon({
-      className: `sample-icon${point.peak ? ' is-active' : ''}`,
-      html: point.id, iconSize: [24, 24], iconAnchor: [12, 12],
-    });
-    L.marker(point.position, {icon, title: `Road point ${point.id}`})
-      .on('click', () => {
-        controls.menu.value = point.id;
-        openQuery(point.position, point);
-      }).addTo(points);
-    controls.menu.add(new Option(`${point.id} · ${point.distanceFt.toLocaleString('en-US')} ft`, point.id));
+    const title = `Road point ${point.id} · ${point.distanceFt.toLocaleString('en-US')} ft from Bayberry Drive`;
+    L.marker(point.position, {icon: pointIcon, title})
+      .on('click', () => openQuery(point.position, point)).addTo(points);
   }
 
-  function showRoadPoint() {
-    const point = data.roadPoints.find(item => item.id === controls.menu.value);
-    if (!point) {
-      controls.menu.focus();
-      return;
-    }
-    if (view !== 'road') setView('road');
-    closePanels();
-    openQuery(point.position, point);
-  }
-  controls.menu.addEventListener('change', showRoadPoint);
-  byId('show-road-point').addEventListener('click', showRoadPoint);
-  byId('clear-road-point').addEventListener('click', () => {
-    controls.menu.value = '';
-    map.closePopup();
-  });
-  for (const name of ['road', 'overview']) {
-    for (const button of [controls[name], byId(`mobile-view-${name}`)]) {
-      button.addEventListener('click', () => {
-        if (view !== name) controls.menu.value = '';
-        setView(name);
-      });
-    }
-  }
+  controls.roadDetail.addEventListener('change', () => setView(controls.roadDetail.checked ? 'road' : 'overview'));
+  controls.roadNames.addEventListener('change', toggleRoadNames);
   controls.opacity.addEventListener('input', () => {
     byId('opacity-value').value = `${controls.opacity.value}%`;
     surface.setOpacity(Number(controls.opacity.value) / 100);
@@ -651,31 +620,22 @@ function initMap(data) {
   });
   for (const event of data.events) {
     const button = eventButtons[event.id];
-    button.style.setProperty('--day-gradient', stageGradient(event));
     button.title = `Crest ${crestTime(event)} ${event.zone}`;
-    button.addEventListener('click', () => setEvent(event));
-  }
-  byId('previous-event').addEventListener('click', () => setEvent(data.events[0]));
-  byId('next-event').addEventListener('click', () => setEvent(data.events[1]));
-  const dateDialog = byId('dateDialog');
-  byId('choose-date').addEventListener('click', () => dateDialog.showModal());
-  for (const button of document.querySelectorAll('[data-replay]')) {
     button.addEventListener('click', () => {
-      const event = data.events.find(item => item.id === button.dataset.replay);
       setEvent(event);
-      if (dateDialog.open) dateDialog.close();
+      closePanels();
     });
   }
+  controls.event.addEventListener('change', () => {
+    setEvent(data.events.find(event => event.id === controls.event.value));
+    closePanels();
+  });
   for (const choice of ['navd', 'mllw']) {
     byId(`datum-${choice}`).addEventListener('click', () => {
       datum = choice;
       for (const option of ['navd', 'mllw']) {
         const button = byId(`datum-${option}`);
-        button.classList.toggle('active', option === choice);
         button.setAttribute('aria-pressed', option === choice);
-      }
-      for (const event of data.events) {
-        byId(`${event.id}-crest-value`).textContent = `${displayedLevel(event.peak)} ft`;
       }
       scheduleRepaint();
     });
@@ -685,7 +645,6 @@ function initMap(data) {
       mode = choice;
       for (const option of ['depth', 'stage']) {
         const button = byId(`${option}-mode`);
-        button.classList.toggle('active', option === choice);
         button.setAttribute('aria-pressed', option === choice);
         byId(`${option}-legend`).hidden = option !== choice;
       }
