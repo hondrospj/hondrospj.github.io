@@ -9,7 +9,7 @@ const controls = {
 
 const config = {
   road: {buffer: '400 ft each side', image: 'bennys-landing-road-depth.jpg'},
-  overview: {buffer: 'Study perimeter + 400 ft', image: 'bennys-landing-marsh-overview.jpg'},
+  overview: {buffer: '400-ft buffer', image: 'bennys-landing-marsh-overview.jpg'},
 };
 
 const labels = {
@@ -152,7 +152,7 @@ function initMapper(data) {
     const overlay = L.imageOverlay(layer.overlay, layer.bounds, {
       pane: 'flood', opacity: opacity(), alt: `${name === 'road' ? 'Road' : 'Marsh'} peak flood depth`,
     });
-    const placeLabels = L.layerGroup(data.mapLabels.filter(label => label.view === name).map(label => {
+    const placeLabels = L.layerGroup(data.mapLabels.filter(label => label.view === name && (name !== 'road' || label.text !== 'Benny’s Landing Rd')).map(label => {
       const style = label.water ? ' is-water' : label.route ? ' is-route' : '';
       return L.marker(label.position, {
         interactive: false, keyboard: false,
@@ -186,7 +186,7 @@ function initMapper(data) {
     active = point;
     const selected = markers.get(point.id);
     selected.setIcon(icon(point, true));
-    controls.menu.value = point.id;
+    controls.menu.value = showPopup ? point.id : '';
     const depth = `~${point.depthFt.toFixed(1)} ft`;
     const location = `${point.distanceFt.toLocaleString('en-US')} ft from Bayberry Drive`;
     const title = point.peak ? 'Deepest road sample' : `Road point ${point.id}`;
@@ -265,7 +265,7 @@ function initMapper(data) {
     L.popup({maxWidth: 220}).setLatLng(latlng).setContent(text).openOn(map);
   }
 
-  controls.menu.replaceChildren(new Option('Select a road point', ''));
+  controls.menu.replaceChildren(new Option('Road points', ''));
   for (const point of data.roadPoints) {
     const marker = L.marker(point.position, {
       icon: icon(point, false), title: `Road point ${point.id}`, alt: `Road point ${point.id}`,
