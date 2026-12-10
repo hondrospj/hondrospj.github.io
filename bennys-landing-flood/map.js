@@ -265,6 +265,8 @@ async function downloadFrame({aerial, surface, extent, outline, road, date, time
   canvas.width = size[0];
   canvas.height = size[1];
   const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#55736b';
+  ctx.fillRect(0, 0, ...size);
   const x = value => size[0] * (value - west) / (east - west);
   const y = value => size[1] * (north - value) / (north - south);
   ctx.drawImage(img, x(sw.x), y(ne.y), x(ne.x) - x(sw.x), y(sw.y) - y(ne.y));
@@ -333,7 +335,7 @@ function initMap(data) {
   map.createPane('outlines').style.zIndex = 420;
   map.createPane('roadsPane').style.zIndex = 440;
 
-  const aerial = L.imageOverlay('nj-aerial.webp?v=6', data.aerialBounds, {
+  const aerial = L.imageOverlay('nj-aerial.webp?v=7', data.aerialBounds, {
     pane: 'aerial', alt: 'New Jersey aerial imagery',
   });
   let streets = L.esri?.Vector?.vectorTileLayer(
