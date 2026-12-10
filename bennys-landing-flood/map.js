@@ -16,8 +16,10 @@ const depthColors = [
   [22, 140, 235], [21, 107, 224], [24, 83, 198], [23, 62, 168],
   [19, 47, 132], [11, 30, 91], [5, 14, 51],
 ];
+const depthBreaks = [10, 25, 50, 100, 150, 200, 250, 300, 400, 500];
 const BRIDGE = 32764;
 const OPEN_WATER = 32766;
+const OUTSIDE = 32767;
 const noDepth = {
   [BRIDGE]: 'Bridge deck · depth unavailable',
   32765: 'Lidar gap · depth unavailable',
@@ -164,6 +166,132 @@ function rgbaPalette(colors) {
   return new Uint32Array(Uint8Array.from([0, 0, 0, 0, ...colors.flatMap(color => [...color, 255])]).buffer);
 }
 
+class FootTerrain {
+  constructor(spec) {
+    this.spec = spec;
+    this.available = new Set(spec.tiles);
+    this.columns = Math.ceil(spec.width / spec.tileSize);
+    this.cache = new Map();
+    this.project = proj4('EPSG:3857', '+proj=utm +zone=18 +ellps=GRS80 +units=m +no_defs');
+  }
+
+  async loadTiles(minX, minY, maxX, maxY) {
+    const {width, height, tileSize: size} = this.spec;
+    const firstCol = Math.max(0, Math.floor((minX - 1) / size));
+    const firstRow = Math.max(0, Math.floor((minY - 1) / size));
+    const lastCol = Math.floor(Math.min(width - 1, maxX + 1) / size);
+    const lastRow = Math.floor(Math.min(height - 1, maxY + 1) / size);
+    const tiles = [];
+    const pending = [];
+    for (let row = firstRow; row <= lastRow; row++) {
+      for (let col = firstCol; col <= lastCol; col++) {
+        const name = `${col}-${row}`;
+        if (!this.available.has(name)) continue;
+        let tile = this.cache.get(name);
+        this.cache.delete(name);
+        if (!tile) {
+          const stride = Math.min(size, width - col * size);
+          const count = stride * Math.min(size, height - row * size);
+          tile = readGzip(`foot-terrain/${name}.bin.gz`).then(buffer => {
+            if (buffer.byteLength !== count * 4) throw new Error('Unexpected terrain tile size');
+            return {values: new DataView(buffer), stride, count};
+          }).catch(error => {
+            if (this.cache.get(name) === tile) this.cache.delete(name);
+            throw error;
+          });
+        }
+        this.cache.set(name, tile);
+        pending.push(tile.then(value => { tiles[row * this.columns + col] = value; }));
+      }
+    }
+    while (this.cache.size > 32) this.cache.delete(this.cache.keys().next().value);
+    await Promise.all(pending);
+    return tiles;
+  }
+
+  offset(x, y) {
+    const [east, north] = this.project.forward([x, y]);
+    const [west, top] = this.spec.origin;
+    return [east - west, top - north];
+  }
+
+  nativeAt(tiles, row, col, sill = false) {
+    const {width, height, tileSize: size} = this.spec;
+    if (row < 0 || row >= height || col < 0 || col >= width) return OUTSIDE;
+    const tile = tiles[Math.floor(row / size) * this.columns + Math.floor(col / size)];
+    if (!tile) return OUTSIDE;
+    const offset = row % size * tile.stride + col % size + (sill ? tile.count : 0);
+    return tile.values.getInt16(2 * offset, true);
+  }
+
+  sample(tiles, x, y) {
+    const size = this.spec.cellMeters;
+    x = (Math.floor(x / size) + .5) * size;
+    y = (Math.floor(y / size) + .5) * size;
+    const row = Math.floor(y);
+    const col = Math.floor(x);
+    const nearest = this.nativeAt(tiles, row, col);
+    if (nearest >= BRIDGE) return (OUTSIDE << 16) | nearest;
+
+    // Bilinear elevation at the one-foot cell center. Water, bridges and
+    // gaps keep their class and never enter the elevation interpolation.
+    const left = Math.floor(x - .5);
+    const top = Math.floor(y - .5);
+    const dx = x - .5 - left;
+    const dy = y - .5 - top;
+    let weighted = 0;
+    let total = 0;
+    for (let j = 0; j < 2; j++) {
+      for (let i = 0; i < 2; i++) {
+        const value = this.nativeAt(tiles, top + j, left + i);
+        if (value >= BRIDGE) continue;
+        const weight = (i ? dx : 1 - dx) * (j ? dy : 1 - dy);
+        weighted += value * weight;
+        total += weight;
+      }
+    }
+    // Preserve the native terrain's tidal connectivity and barrier classes.
+    return (this.nativeAt(tiles, row, col, true) << 16) | (Math.round(weighted / total) & 0xffff);
+  }
+
+  async query(position) {
+    const point = L.CRS.EPSG3857.project(position);
+    const [x, y] = this.offset(point.x, point.y);
+    const tiles = await this.loadTiles(x, y, x, y);
+    return this.sample(tiles, x, y);
+  }
+
+  async view(bounds, width, height, isCurrent) {
+    const {x: west, y: south} = L.CRS.EPSG3857.project(bounds.getSouthWest());
+    const {x: east, y: north} = L.CRS.EPSG3857.project(bounds.getNorthEast());
+    const corners = [this.offset(west, north), this.offset(east, north),
+      this.offset(west, south), this.offset(east, south)];
+    const xs = corners.map(point => point[0]);
+    const ys = corners.map(point => point[1]);
+    const tiles = await this.loadTiles(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
+    if (!isCurrent()) return null;
+    const result = new Int32Array(width * height);
+    for (let row = 0; row < height; row++) {
+      const y = north - (row + .5) * (north - south) / height;
+      // Short spans keep the viewport reprojection sub-millimetric. The
+      // sample itself is snapped to the one-foot UTM lattice above.
+      let start = this.offset(west, y);
+      for (let left = 0; left < width; left += 64) {
+        const right = Math.min(left + 64, width);
+        const end = this.offset(west + right * (east - west) / width, y);
+        const dx = (end[0] - start[0]) / (right - left);
+        const dy = (end[1] - start[1]) / (right - left);
+        for (let col = left; col < right; col++) {
+          const step = col - left + .5;
+          result[row * width + col] = this.sample(tiles, start[0] + dx * step, start[1] + dy * step);
+        }
+        start = end;
+      }
+    }
+    return result;
+  }
+}
+
 // Use the same zoom and view-reset transforms as Leaflet's image overlay.
 // A persistent canvas keeps the previous frame visible throughout zoom.
 class DepthSurface extends L.ImageOverlay {
@@ -186,22 +314,12 @@ class DepthSurface extends L.ImageOverlay {
   }
 
   async preload() {
-    const [terrain, encoded] = await Promise.all([
-      readGzip(this.spec.grid), readGzip(this.spec.frames),
-    ]);
-    const bytes = new DataView(terrain);
+    const encoded = await readGzip(this.spec.frames);
     const frameBytes = new DataView(encoded);
-    const count = this.spec.width * this.spec.height;
     const offsets = 1 + this.stripeCount * 2 * this.spec.levels.length;
     const headerSize = offsets * 4;
-    if (bytes.byteLength !== 4 * count || frameBytes.byteLength !== headerSize + 2 * this.spec.words) {
+    if (frameBytes.byteLength !== headerSize + 2 * this.spec.words) {
       throw new Error('Unexpected replay data size');
-    }
-    this.ground = new Int16Array(count);
-    this.connection = new Int16Array(count);
-    for (let offset = 0; offset < count; offset++) {
-      this.ground[offset] = bytes.getInt16(offset * 2, true);
-      this.connection[offset] = bytes.getInt16((count + offset) * 2, true);
     }
     this.offsets = new Uint32Array(offsets);
     for (let i = 0; i < offsets; i++) this.offsets[i] = frameBytes.getUint32(i * 4, true);
@@ -238,22 +356,45 @@ class DepthSurface extends L.ImageOverlay {
     this.stage = level;
     this.mode = mode;
   }
+}
 
-  query(latlng, level) {
-    if (!this.ground) return {label: 'N/A', note: 'Loading depth…'};
-    const [west, south, east, north] = this.spec.meters;
-    const {width, height} = this.spec;
-    const point = L.CRS.EPSG3857.project(latlng);
-    if (point.x < west || point.x >= east || point.y <= south || point.y > north) {
-      return {label: 'N/A', note: noDepth[32767]};
+class FootSurface extends L.ImageOverlay {
+  constructor(bounds) {
+    super('', bounds, {pane: 'flood'});
+    this._image = L.DomUtil.create('canvas', 'leaflet-image-layer leaflet-zoom-animated foot-overlay');
+    this._image.setAttribute('aria-hidden', 'true');
+    this.context = this._image.getContext('2d');
+    this.water = rgbaPalette([[12, 27, 60]])[1];
+    this.depthBins = Uint8Array.from({length: 501}, (_, depth) => depthBreaks.filter(limit => depth >= limit).length + 1);
+  }
+
+  setView(bounds, width, height, cells) {
+    this._image.width = width;
+    this._image.height = height;
+    this.image = this.context.createImageData(width, height);
+    this.pixels = new Uint32Array(this.image.data.buffer);
+    this.cells = cells;
+    this.setBounds(bounds);
+  }
+
+  render(level, mode, opacity) {
+    if (!this.cells) return;
+    const colors = mode === 'depth' ? depthColors : stageColors;
+    const alpha = Math.round(opacity * 255);
+    const palette = new Uint32Array(Uint8Array.from([0, 0, 0, 0, ...colors.flatMap(color => [...color, alpha])]).buffer);
+    for (let i = 0; i < this.cells.length; i++) {
+      const sample = this.cells[i];
+      const ground = (sample << 16) >> 16;
+      const sill = sample >> 16;
+      let pixel = 0;
+      if (ground === OPEN_WATER) pixel = this.water;
+      else if (ground < BRIDGE && sill <= level && ground < level) {
+        const bin = mode === 'depth' ? this.depthBins[Math.min(level - ground, 500)] : stageCategory(sill) + 1;
+        pixel = palette[bin];
+      }
+      this.pixels[i] = pixel;
     }
-    const col = Math.floor((point.x - west) / (east - west) * width);
-    const row = Math.floor((north - point.y) / (north - south) * height);
-    const cell = row * width + col;
-    const elevation = this.ground[cell];
-    if (elevation === OPEN_WATER) return {label: 'Very deep', note: 'Open water · depth unavailable'};
-    if (elevation >= BRIDGE) return {label: 'N/A', note: noDepth[elevation]};
-    return {depth: depthAt(level, elevation, this.connection[cell])};
+    this.context.putImageData(this.image, 0, 0);
   }
 }
 
@@ -469,7 +610,9 @@ function initMap(data) {
   }).addTo(map);
 
   const surface = new DepthSurface(overview);
-  const water = L.imageOverlay('open-water.webp', overview.bounds, {
+  const terrain = new FootTerrain(data.footTerrain);
+  const footSurface = new FootSurface(overview.bounds);
+  const water = L.imageOverlay('foot-open-water.webp', overview.bounds, {
     pane: 'openWater', alt: '',
   });
   const waterLabels = L.layerGroup();
@@ -490,6 +633,8 @@ function initMap(data) {
   let started = false;
   let query;
   let repaintPending = false;
+  let detailVisible = false;
+  let viewGeneration = 0;
   const mobile = window.matchMedia('(max-width:990px), (max-width:1366px) and (any-pointer:coarse), (max-height:560px) and (pointer:coarse)');
   const closePanels = initMobilePanels();
   const rail = byId('rightRail');
@@ -503,6 +648,34 @@ function initMap(data) {
   mobile.addEventListener('change', mountRail);
   mountRail();
   const frame = () => storm.frames[index];
+
+  function showDetail(visible) {
+    detailVisible = visible;
+    surface.canvas.style.visibility = visible ? 'hidden' : '';
+    water.getElement().style.visibility = visible ? 'hidden' : '';
+    footSurface.getElement().style.visibility = visible ? '' : 'hidden';
+  }
+
+  function drawDetail() {
+    footSurface.render(frame().level, mode, Number(controls.opacity.value) / 100);
+  }
+
+  function refreshDetail() {
+    const generation = ++viewGeneration;
+    const isCurrent = () => generation === viewGeneration;
+    if (map.getZoom() < 18) return;
+    const bounds = map.getBounds();
+    const size = map.getSize();
+    const scale = Math.min(1, Math.sqrt(1400000 / (size.x * size.y)));
+    const width = Math.max(1, Math.round(size.x * scale));
+    const height = Math.max(1, Math.round(size.y * scale));
+    terrain.view(bounds, width, height, isCurrent).then(cells => {
+      if (!cells || !isCurrent()) return;
+      footSurface.setView(bounds, width, height, cells);
+      drawDetail();
+      showDetail(true);
+    }).catch(() => { if (isCurrent()) showDetail(false); });
+  }
 
   function fitView(animated = false) {
     const padding = mobile.matches ? [[19, 69], [21, 156]] : [[304, 94], [284, 165]];
@@ -521,8 +694,16 @@ function initMap(data) {
 
   function updateQuery() {
     if (!query) return;
-    const {position, value, unit, note} = query;
-    const result = formatDepth(surface.query(position, frame().level));
+    const {sample, failed, value, unit, note} = query;
+    let depth;
+    if (sample === undefined) depth = {label: 'N/A', note: failed ? 'Depth unavailable.' : 'Loading depth…'};
+    else {
+      const elevation = (sample << 16) >> 16;
+      if (elevation === OPEN_WATER) depth = {label: 'Very deep', note: 'Open water · depth unavailable'};
+      else if (elevation >= BRIDGE) depth = {label: 'N/A', note: noDepth[elevation]};
+      else depth = {depth: depthAt(frame().level, elevation, sample >> 16)};
+    }
+    const result = formatDepth(depth);
     if (value.textContent !== result.number) value.textContent = result.number;
     if (unit.textContent !== result.unit) unit.textContent = result.unit;
     unit.hidden = !result.unit;
@@ -551,10 +732,18 @@ function initMap(data) {
       autoPanPaddingTopLeft: mobile.matches ? [12, 62] : [byId('leftPanel').offsetWidth + 24, 86],
       autoPanPaddingBottomRight: mobile.matches ? [12, 204] : [rail.offsetWidth + 24, 132],
     }).setLatLng(position).setContent(card);
-    query = {popup, address, position, value: card.querySelector('.depth-query-number'),
+    const active = {popup, address, value: card.querySelector('.depth-query-number'),
       unit: card.querySelector('.depth-query-unit'), note: card.querySelector('.depth-query-note')};
+    query = active;
     updateQuery();
     popup.openOn(map);
+    terrain.query(position).then(sample => {
+      active.sample = sample;
+    }).catch(() => {
+      active.failed = true;
+    }).finally(() => {
+      if (query === active) updateQuery();
+    });
   }
 
   function setupAddressSearch() {
@@ -647,6 +836,7 @@ function initMap(data) {
   function renderFrame() {
     const current = frame();
     surface.render(current.level, mode);
+    if (detailVisible) drawDetail();
     const time = `${localTime(current.time)} ${storm.zone}`;
     const parts = Object.fromEntries(dayFormat.formatToParts(new Date(current.time)).map(part => [part.type, part.value]));
     const day = `${parts.weekday} ${parts.day}`;
@@ -713,6 +903,7 @@ function initMap(data) {
   controls.opacity.addEventListener('input', () => {
     byId('opacity-value').value = `${controls.opacity.value}%`;
     surface.setOpacity(Number(controls.opacity.value) / 100);
+    if (detailVisible) drawDetail();
   });
   controls.play.addEventListener('click', () => playback ? pause() : play());
   controls.speed.addEventListener('click', () => {
@@ -788,6 +979,13 @@ function initMap(data) {
   toggleRoadNames();
   water.addTo(map);
   surface.setOpacity(Number(controls.opacity.value) / 100).addTo(map);
+  footSurface.addTo(map);
+  showDetail(false);
+  map.on('movestart', () => {
+    viewGeneration++;
+    showDetail(false);
+  });
+  map.on('moveend', refreshDetail);
   setEvent(storm);
   activateBase(Boolean(streets));
   new ResizeObserver(scheduleRepaint).observe(byId('timelineDock'));
@@ -834,7 +1032,7 @@ function initMap(data) {
 
 }
 
-fetch('replay.json?v=6').then(response => {
+fetch('replay.json?v=7').then(response => {
   if (!response.ok) throw new Error('Replay data unavailable');
   return response.json();
 }).then(initMap).catch(error => {

@@ -24,7 +24,8 @@
   <script defer src="vendor/esri-leaflet.js"></script>
   <script defer src="vendor/esri-leaflet-vector.js"></script>
   <script defer src="road-labels.js"></script>
-  <script defer src="map.js?v=11"></script>
+  <script defer src="vendor/proj4-2.19.10.js"></script>
+  <script defer src="map.js?v=12"></script>
   <title>Benny’s Landing Flood Mapper · 2026 crest replays</title>
 </head>
 <body>
@@ -146,7 +147,7 @@
         </select>
       </div>
       <div class="timeline-trackRow">
-        <input id="hourSlider" disabled type="range" min="0" max="61" value="30" step="1" aria-label="Replay time">
+        <input id="hourSlider" disabled type="range" min="0" max="81" value="40" step="1" aria-label="Replay time">
       </div>
       <aside id="timelineFloodKey" class="timeline-flood-key" aria-label="Stone Harbor gauge categories">
         <strong class="timeline-key-title">Key</strong>
@@ -162,10 +163,10 @@
       <div id="info-content"></div>
     </dialog>
     <template id="source-notes">
-        <p>Replays use provisional six-minute readings from the Stone Harbor gauge and 2019 USGS 1-meter lidar. Each replay spans three hours before and after the crest. Gauge levels and times are proxies for Jenkins Sound.</p>
+        <p>Replays use provisional six-minute readings from the Stone Harbor gauge and 2019 USGS 1-meter lidar, linearly interpolated to one-foot cells. Each replay spans four hours before and after the crest. Gauge levels and times are proxies for Jenkins Sound.</p>
         <p>Depths represent tidal water above ground inside the outlined study area. The boundary follows NJ 147, CR 657 and the Garden State Parkway, with a 400-ft buffer. The model excludes bridge decks and existing water. Wind, waves and runoff can change local depths. Road distances start at Bayberry Drive.</p>
         <p class="sources"><a href="bennys-landing-road-depth.jpg" download>Sept. 26 road map</a> <a href="bennys-landing-marsh-overview.jpg" download>Sept. 26 marsh map</a> <a href="bennys-landing-depth-points.csv" download>Sept. 26 road CSV</a></p>
-        <p class="sources"><a href="https://waterdata.usgs.gov/monitoring-location/USGS-01411360/">USGS gauge</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-09-26T11%3A00%3A00Z%2F2026-09-26T16%3A00%3A00Z&amp;limit=1000&amp;f=json">Sept. 26 readings</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-11-26T00%3A00%3A00Z%2F2026-11-28T05%3A00%3A00Z&amp;limit=1000&amp;f=json">Thanksgiving readings</a> <a href="https://www.sciencebase.gov/catalog/item/606d079fd34e670a7d5d6eaa">USGS 3DEP lidar</a> <a href="https://www.nj.gov/njgin/edata/roads/">NJ road centerlines</a> <a href="https://www.nj.gov/njgin/edata/imagery/">NJ imagery</a> <a href="https://www.fws.gov/program/national-wetlands-inventory/wetlands-data">USFWS wetlands</a></p>
+        <p class="sources"><a href="https://waterdata.usgs.gov/monitoring-location/USGS-01411360/">USGS gauge</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-09-26T09%3A36%3A00Z%2F2026-09-26T17%3A42%3A00Z&amp;limit=1000&amp;f=json">Sept. 26 readings</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-11-26T00%3A00%3A00Z%2F2026-11-28T05%3A00%3A00Z&amp;limit=1000&amp;f=json">Thanksgiving readings</a> <a href="https://www.sciencebase.gov/catalog/item/606d079fd34e670a7d5d6eaa">USGS 3DEP lidar</a> <a href="https://www.nj.gov/njgin/edata/roads/">NJ road centerlines</a> <a href="https://www.nj.gov/njgin/edata/imagery/">NJ imagery</a> <a href="https://www.fws.gov/program/national-wetlands-inventory/wetlands-data">USFWS wetlands</a></p>
       <p><a href="https://water.noaa.gov/gauges/SHBN4">NWS flood categories</a></p>
     </template>
     <dialog id="exportDialog" class="mapper-dialog" aria-label="Export map">
