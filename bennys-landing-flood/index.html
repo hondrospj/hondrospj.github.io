@@ -27,13 +27,13 @@
   </script>
   <link rel="stylesheet" href="vendor/leaflet.css">
   <link rel="preconnect" href="https://basemaps.arcgis.com" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
   <script defer src="vendor/leaflet.js"></script>
   <script defer src="vendor/esri-leaflet.js"></script>
   <script defer src="vendor/esri-leaflet-vector.js"></script>
   <script defer src="road-labels.js"></script>
   <script defer src="vendor/proj4-2.19.10.js"></script>
-  <script defer src="map.js?v=13"></script>
+  <script defer src="map.js?v=14"></script>
   <title>Benny’s Landing Flood Mapper · 2026 crest replays</title>
 </head>
 <body>
@@ -119,7 +119,8 @@
         <div class="section-title"><h2 id="address-title">Find an Address</h2></div>
         <form id="address-form" role="search" autocomplete="off" aria-labelledby="address-title">
           <label for="address-input">Address or street</label>
-          <input id="address-input" type="search" inputmode="search" maxlength="160" placeholder="Benny’s Landing Rd" aria-describedby="address-status" required>
+          <input id="address-input" type="search" role="combobox" inputmode="search" maxlength="160" value="Benny’s Landing Road" aria-autocomplete="list" aria-expanded="false" aria-controls="address-options" aria-describedby="address-status" required>
+          <ul id="address-options" role="listbox" aria-label="Nearby address matches" hidden></ul>
           <div class="address-actions">
             <button type="submit">Search</button>
             <button id="clear-address" type="button">Clear</button>

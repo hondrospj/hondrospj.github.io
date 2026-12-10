@@ -124,35 +124,57 @@ function setupHelp() {
   }
 }
 
-async function findAddress(address, bounds, center, signal) {
+function createAddressLookup(bounds, center) {
+  const endpoint = 'https://geo.nj.gov/arcgis/rest/services/Tasks/NJ_Geocode/GeocodeServer';
   const spatialReference = {wkid: 4326};
   const searchExtent = {
     xmin: bounds.getWest(), ymin: bounds.getSouth(),
     xmax: bounds.getEast(), ymax: bounds.getNorth(), spatialReference,
   };
   const location = {x: center.lng, y: center.lat, spatialReference};
-  const params = new URLSearchParams({
-    SingleLine: address, f: 'json', outSR: '4326', outFields: 'Addr_type', maxLocations: '5',
-    searchExtent: JSON.stringify(searchExtent), location: JSON.stringify(location),
-  });
-  const response = await fetch(`https://geo.nj.gov/arcgis/rest/services/Tasks/NJ_Geocode/GeocodeServer/findAddressCandidates?${params}`, {signal});
-  if (!response.ok) throw new Error('Address request failed');
-  const {candidates, error} = await response.json();
-  if (error || !Array.isArray(candidates)) throw new Error('Address lookup failed');
-
+  const area = {f: 'json', searchExtent: JSON.stringify(searchExtent), location: JSON.stringify(location)};
   const houseNumber = text => text.toLowerCase().match(/^\d+[a-z]?\b/)?.[0];
-  const number = houseNumber(address);
   const addressTypes = ['Subaddress', 'PointAddress', 'StreetAddress'];
   const streetTypes = ['StreetName', 'StreetInt'];
-  for (const candidate of candidates) {
-    const {location: point, address: label, score, attributes} = candidate;
-    const type = attributes?.Addr_type;
-    if (score < 96 || !label || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
-    if (number ? !addressTypes.includes(type) || houseNumber(label) !== number : !streetTypes.includes(type)) continue;
-    const position = L.latLng(point.y, point.x);
-    if (bounds.contains(position)) return {position, label};
+
+  async function request(operation, args, signal) {
+    const params = new URLSearchParams({...area, ...args});
+    const response = await fetch(`${endpoint}/${operation}?${params}`, {signal});
+    if (!response.ok) throw new Error('Address request failed');
+    const data = await response.json();
+    if (data.error) throw new Error('Address lookup failed');
+    return data;
   }
-  return null;
+
+  async function find(address, signal, magicKey) {
+    const args = {SingleLine: address, outSR: '4326', outFields: 'Addr_type', maxLocations: '5'};
+    if (magicKey) args.magicKey = magicKey;
+    const {candidates} = await request('findAddressCandidates', args, signal);
+    if (!Array.isArray(candidates)) throw new Error('Address results unavailable');
+    const number = houseNumber(address);
+    const matches = [];
+    for (const candidate of candidates) {
+      const {location: point, address: label, score, attributes} = candidate;
+      const type = attributes?.Addr_type;
+      if (!Number.isFinite(score) || score < 85 || !label || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
+      if (number && (!addressTypes.includes(type) || houseNumber(label) !== number)) continue;
+      if (!addressTypes.includes(type) && !streetTypes.includes(type)) continue;
+      const position = L.latLng(point.y, point.x);
+      if (bounds.contains(position)) matches.push({position, label, score});
+    }
+    return matches.sort((a, b) => b.score - a.score || center.distanceTo(a.position) - center.distanceTo(b.position));
+  }
+
+  async function suggest(address, signal, allowApproximate = true) {
+    const args = {text: address.replace(/['’]/g, ''), maxSuggestions: '5', returnCollections: 'false'};
+    const {suggestions} = await request('suggest', args, signal);
+    if (!Array.isArray(suggestions)) throw new Error('Address suggestions unavailable');
+    const matches = suggestions.filter(item => item.text && item.magicKey && !item.isCollection)
+      .map(item => ({label: item.text, key: item.magicKey}));
+    return matches.length || !allowApproximate ? matches : find(address, signal);
+  }
+
+  return {find, suggest};
 }
 
 async function readGzip(url) {
@@ -781,11 +803,18 @@ function initMap(data) {
     const form = byId('address-form');
     const input = byId('address-input');
     const status = byId('address-status');
+    const list = byId('address-options');
+    const lookup = createAddressLookup(searchBounds, coverage.getCenter());
     const icon = L.divIcon({className: 'address-pin', iconSize: [26, 26], iconAnchor: [13, 24]});
+    const noMatch = 'No nearby match. Try adding a town or ZIP code.';
     let pending;
+    let debounce;
     let marker;
+    let options = [];
+    let activeIndex = -1;
 
     function cancelSearch() {
+      clearTimeout(debounce);
       pending?.abort();
       pending = null;
       status.textContent = '';
@@ -797,52 +826,135 @@ function initMap(data) {
       marker = null;
     }
 
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      cancelSearch();
-      clearMatch();
-      const address = input.value.trim();
-      if (!address) {
-        status.textContent = 'Enter an address or street.';
-        return;
-      }
+    function setOptions(matches) {
+      options = matches;
+      activeIndex = -1;
+      input.removeAttribute('aria-activedescendant');
+      input.setAttribute('aria-expanded', Boolean(matches.length));
+      list.replaceChildren(...matches.map((match, index) => {
+        const option = document.createElement('li');
+        option.id = `address-option-${index}`;
+        option.dataset.index = index;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.textContent = match.label;
+        return option;
+      }));
+      list.hidden = !matches.length;
+      if (mobile.matches && matches.length) list.firstElementChild.scrollIntoView({block: 'nearest'});
+    }
 
+    function showMatch({position, label}) {
+      clearMatch();
+      setOptions([]);
+      input.value = label;
+      const showDepth = () => openQuery(position, label);
+      marker = L.marker(position, {icon, title: label}).on('click', showDepth).addTo(map);
+      if (mobile.matches) {
+        input.blur();
+        closePanels();
+      }
+      map.setView(position, Math.max(17, map.getZoom()), {animate: false});
+      showDepth();
+    }
+
+    async function search(load, onResults, announce = false) {
+      cancelSearch();
       const request = new AbortController();
       pending = request;
-      status.textContent = 'Searching…';
+      if (announce) status.textContent = 'Searching…';
       const timeout = setTimeout(() => request.abort(), 10000);
       try {
-        const match = await findAddress(address, searchBounds, coverage.getCenter(), request.signal);
+        const matches = await load(request.signal);
         if (pending !== request) return;
-        if (!match) {
-          status.textContent = 'No nearby match. Try adding a town or ZIP code.';
-          return;
-        }
-        const {position, label} = match;
-        const showDepth = () => openQuery(position, label);
-        marker = L.marker(position, {icon, title: label}).on('click', showDepth).addTo(map);
-        status.textContent = label;
-        if (mobile.matches) {
-          input.blur();
-          closePanels();
-        }
-        map.setView(position, Math.max(17, map.getZoom()), {animate: false});
-        showDepth();
+        status.textContent = matches.length ? '' : noMatch;
+        onResults(matches);
       } catch {
         if (pending === request) status.textContent = 'Address search unavailable. Try again.';
       } finally {
         clearTimeout(timeout);
         if (pending === request) pending = null;
       }
+    }
+
+    function findMatch(address, key) {
+      setOptions([]);
+      clearMatch();
+      search(async signal => {
+        const matches = await lookup.find(address, signal, key);
+        if (matches.length || key) return matches;
+        const [suggestion] = await lookup.suggest(address, signal, false);
+        return suggestion ? lookup.find(suggestion.label, signal, suggestion.key) : [];
+      }, ([match]) => {
+        if (match) showMatch(match);
+      }, true);
+    }
+
+    function selectOption(option) {
+      cancelSearch();
+      if (option.position) showMatch(option);
+      else findMatch(option.label, option.key);
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const option = options[Math.max(activeIndex, 0)];
+      if (option) {
+        selectOption(option);
+        return;
+      }
+      const address = input.value.trim();
+      if (address) findMatch(address);
+      else status.textContent = 'Enter an address or street.';
     });
 
     input.addEventListener('input', () => {
       cancelSearch();
-      if (!input.value) clearMatch();
+      setOptions([]);
+      const address = input.value.trim();
+      if (!address) clearMatch();
+      if (address.length < 3) return;
+      debounce = setTimeout(() => {
+        search(signal => lookup.suggest(address, signal), matches => {
+          if (document.activeElement === input) setOptions(matches);
+        });
+      }, 275);
+    });
+    input.addEventListener('focus', () => {
+      if (input.value === input.defaultValue) input.select();
+    });
+    input.addEventListener('keydown', event => {
+      if (!options.length) return;
+      if (event.key === 'Tab') {
+        setOptions([]);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOptions([]);
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (activeIndex >= 0) list.children[activeIndex].setAttribute('aria-selected', 'false');
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        activeIndex = activeIndex < 0 && step < 0 ? options.length - 1 :
+          Math.max(0, Math.min(options.length - 1, activeIndex + step));
+        const option = list.children[activeIndex];
+        option.setAttribute('aria-selected', 'true');
+        input.setAttribute('aria-activedescendant', option.id);
+        option.scrollIntoView({block: 'nearest'});
+      }
+    });
+    list.addEventListener('mousedown', event => event.preventDefault());
+    document.addEventListener('pointerdown', event => {
+      if (options.length && !form.contains(event.target)) setOptions([]);
+    });
+    list.addEventListener('click', event => {
+      const option = event.target.closest('[role="option"]');
+      if (option) selectOption(options[Number(option.dataset.index)]);
     });
     byId('clear-address').addEventListener('click', () => {
       cancelSearch();
       clearMatch();
+      setOptions([]);
       input.value = '';
       input.focus();
     });
@@ -1074,7 +1186,7 @@ function initMap(data) {
 
 }
 
-fetch('replay.json?v=7').then(response => {
+fetch('replay.json?v=8').then(response => {
   if (!response.ok) throw new Error('Replay data unavailable');
   return response.json();
 }).then(initMap).catch(error => {
