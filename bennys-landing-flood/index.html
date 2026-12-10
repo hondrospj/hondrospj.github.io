@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#121927">
   <meta name="description" content="Replay the observed September 26 and Thanksgiving 2026 tide crests at Benny’s Landing, with estimated depths from USGS lidar between NJ 147, CR 657 and the Garden State Parkway.">
   <meta property="og:type" content="website">
@@ -17,15 +17,23 @@
   <meta property="og:image:alt" content="Aerial map of estimated flood depth along Benny’s Landing Road on September 26, 2026.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://hondrospj.github.io/bennys-landing-flood/">
+  <script>
+    const pageURL = new URL(location.href);
+    if (pageURL.searchParams.has('v') || pageURL.pathname.endsWith('/index.html')) {
+      pageURL.searchParams.delete('v');
+      pageURL.pathname = pageURL.pathname.replace(/\/index\.html$/, '/');
+      history.replaceState(history.state, '', pageURL);
+    }
+  </script>
   <link rel="stylesheet" href="vendor/leaflet.css">
   <link rel="preconnect" href="https://basemaps.arcgis.com" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
   <script defer src="vendor/leaflet.js"></script>
   <script defer src="vendor/esri-leaflet.js"></script>
   <script defer src="vendor/esri-leaflet-vector.js"></script>
   <script defer src="road-labels.js"></script>
   <script defer src="vendor/proj4-2.19.10.js"></script>
-  <script defer src="map.js?v=12"></script>
+  <script defer src="map.js?v=13"></script>
   <title>Benny’s Landing Flood Mapper · 2026 crest replays</title>
 </head>
 <body>
@@ -41,7 +49,7 @@
     </header>
 
     <aside id="leftPanel" aria-label="Flood controls">
-      <button id="mobileControlsClose" type="button" aria-label="Close controls">×</button>
+      <div class="mobile-panel-header"><button id="mobileControlsClose" type="button" aria-label="Close controls">×</button></div>
       <section class="panel-card compact-card data-source-card">
         <div class="section-title"><h2>Flood Data</h2><button class="help-btn" type="button" data-help="replay" aria-label="Flood data and sources">?</button></div>
         <div class="button-grid-2" role="group" aria-label="Flood event">

@@ -640,12 +640,35 @@ function initMap(data) {
   const rail = byId('rightRail');
   const desktopRailParent = rail.parentElement;
   const desktopRailAnchor = rail.nextSibling;
+  const app = byId('app');
+  const addressInput = byId('address-input');
+  const viewport = window.visualViewport;
+  function syncAddressKeyboard() {
+    const keyboard = mobile.matches && viewport?.scale === 1 && document.activeElement === addressInput &&
+      viewport.height + 95 < app.clientHeight;
+    if (!keyboard) {
+      document.body.removeAttribute('data-mobile-keyboard');
+      return;
+    }
+    const height = `${Math.floor(viewport.height)}px`;
+    const top = `${Math.max(0, Math.floor(viewport.offsetTop))}px`;
+    if (app.style.getPropertyValue('--keyboard-height') === height &&
+        app.style.getPropertyValue('--keyboard-top') === top && document.body.hasAttribute('data-mobile-keyboard')) return;
+    app.style.setProperty('--keyboard-height', height);
+    app.style.setProperty('--keyboard-top', top);
+    document.body.setAttribute('data-mobile-keyboard', '');
+    addressInput.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }
   function mountRail() {
     if (mobile.matches) byId('mobileRailMount').append(rail);
     else desktopRailParent.insertBefore(rail, desktopRailAnchor);
     closePanels();
+    syncAddressKeyboard();
   }
   mobile.addEventListener('change', mountRail);
+  viewport?.addEventListener('resize', syncAddressKeyboard);
+  viewport?.addEventListener('scroll', syncAddressKeyboard);
+  addressInput.addEventListener('blur', () => requestAnimationFrame(syncAddressKeyboard));
   mountRail();
   const frame = () => storm.frames[index];
 
@@ -678,7 +701,7 @@ function initMap(data) {
   }
 
   function fitView(animated = false) {
-    const padding = mobile.matches ? [[19, 69], [21, 156]] : [[304, 94], [284, 165]];
+    const padding = mobile.matches ? mobileMapPadding() : [[304, 94], [284, 165]];
     map.fitBounds(coverage, {
       paddingTopLeft: padding[0], paddingBottomRight: padding[1], animate: animated,
     });
@@ -726,11 +749,11 @@ function initMap(data) {
       match.textContent = address;
       card.firstElementChild.after(match);
     }
+    const padding = mobile.matches ? mobileMapPadding() : [[byId('leftPanel').offsetWidth + 24, 86], [rail.offsetWidth + 24, 132]];
     const popup = L.popup({
       className: 'shorely-flood-popup shorely-depth-popup',
       offset: [0, 7], minWidth: 0, maxWidth: 320,
-      autoPanPaddingTopLeft: mobile.matches ? [12, 62] : [byId('leftPanel').offsetWidth + 24, 86],
-      autoPanPaddingBottomRight: mobile.matches ? [12, 204] : [rail.offsetWidth + 24, 132],
+      autoPanPaddingTopLeft: padding[0], autoPanPaddingBottomRight: padding[1],
     }).setLatLng(position).setContent(card);
     const active = {popup, address, value: card.querySelector('.depth-query-number'),
       unit: card.querySelector('.depth-query-unit'), note: card.querySelector('.depth-query-note')};
@@ -744,6 +767,14 @@ function initMap(data) {
     }).finally(() => {
       if (query === active) updateQuery();
     });
+  }
+
+  function mobileMapPadding() {
+    const bounds = app.getBoundingClientRect();
+    const dock = byId('timelineDock').getBoundingClientRect();
+    const bubble = byId('timelineBubble').getBoundingClientRect();
+    const top = byId('nwwMobileUtilities').getBoundingClientRect().bottom - bounds.top;
+    return [[dock.left - bounds.left + 4, top + 4], [bounds.right - dock.right + 4, bounds.bottom - bubble.top + 4]];
   }
 
   function setupAddressSearch() {
@@ -966,7 +997,10 @@ function initMap(data) {
   byId('zoom-in').addEventListener('click', () => map.zoomIn());
   byId('zoom-out').addEventListener('click', () => map.zoomOut());
   byId('reset-map').addEventListener('click', () => fitView(true));
-  map.on('click', ({latlng}) => openQuery(latlng));
+  map.on('click', ({latlng}) => {
+    if (mobile.matches) closePanels();
+    openQuery(latlng);
+  });
   map.on('popupclose', ({popup}) => {
     if (query?.popup === popup) query = null;
   });
@@ -989,6 +1023,14 @@ function initMap(data) {
   setEvent(storm);
   activateBase(Boolean(streets));
   new ResizeObserver(scheduleRepaint).observe(byId('timelineDock'));
+  new ResizeObserver(() => {
+    map.invalidateSize();
+    if (mobile.matches && query) {
+      const [autoPanPaddingTopLeft, autoPanPaddingBottomRight] = mobileMapPadding();
+      L.setOptions(query.popup, {autoPanPaddingTopLeft, autoPanPaddingBottomRight});
+      query.popup.update();
+    }
+  }).observe(map.getContainer());
   const replayControls = [controls.play, controls.speed, controls.slider, byId('timelineStepBack'),
     byId('timelineStepForward'), byId('export-frame')];
   Promise.all([surface.preload(), water.getElement().decode()]).then(() => {
