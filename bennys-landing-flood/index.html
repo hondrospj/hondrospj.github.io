@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7f9">
+  <meta name="description" content="Estimated peak flood depths along Benny’s Landing Road and in the marsh north of NJ 147 during the September 26, 2026 nor’easter.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hondrospj.github.io/bennys-landing-flood/">
+  <meta property="og:title" content="Benny’s Landing Road · September 26 flood map">
+  <meta property="og:description" content="USGS lidar-based road and marsh depth estimates. Explore the two maps and query points along Benny’s Landing Road.">
+  <meta property="og:image" content="https://hondrospj.github.io/bennys-landing-flood/share.jpg">
+  <meta property="og:image:secure_url" content="https://hondrospj.github.io/bennys-landing-flood/share.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Aerial map of estimated flood depth along Benny’s Landing Road on September 26, 2026.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://hondrospj.github.io/bennys-landing-flood/">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="map.js"></script>
+  <title>Benny’s Landing Road · September 26 flood map</title>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="place">CAPE MAY COUNTY, NJ <span aria-hidden="true">/</span> SEPT. 26, 2026</p>
+      <h1>Benny’s Landing Road</h1>
+      <p class="subtitle">Estimated peak flood depth</p>
+      <div class="facts" aria-label="Peak estimates">
+        <div><strong>~2.3 ft</strong><small>Deepest road sample</small></div>
+        <div><strong>9:36–9:42 a.m.</strong><small>Stone Harbor gauge crest · EDT</small></div>
+      </div>
+    </header>
+
+    <section aria-label="Flood maps">
+      <div class="map-tools">
+        <div class="views" role="group" aria-label="Map view">
+          <button type="button" id="view-road" aria-pressed="true" disabled>Road detail</button>
+          <button type="button" id="view-overview" aria-pressed="false" disabled>Marsh overview</button>
+        </div>
+        <a class="download" id="download-map" href="bennys-landing-road-depth.jpg" download>Save map</a>
+      </div>
+      <div class="map" id="map">
+        <img id="map-image" src="road-map.webp" width="1080" height="982"
+          alt="Estimated flood depths along Benny’s Landing Road, within 400 feet of the centerline.">
+        <div id="points" class="point-layer"></div>
+        <span id="cursor" class="map-cursor" hidden></span>
+      </div>
+      <div class="legend">
+        <div class="legend-top"><strong>Estimated depth in feet</strong><span id="buffer-note">400 ft each side</span></div>
+        <ul aria-label="Depth key">
+          <li style="--swatch:#c4edf6">0–1</li>
+          <li style="--swatch:#86cce9">1–2</li>
+          <li style="--swatch:#46a4df">2–3</li>
+          <li style="--swatch:#246ab7">3–4</li>
+          <li style="--swatch:#183b82">4+</li>
+        </ul>
+      </div>
+      <div class="query">
+        <div>
+          <label for="road-point">Road depth point</label>
+          <select id="road-point" disabled>
+            <option>Loading points…</option>
+          </select>
+        </div>
+        <output id="readout" aria-live="polite">Select a road point or tap the map.</output>
+      </div>
+      <noscript><p><a href="bennys-landing-road-depth.jpg">Road depth map</a> · <a href="bennys-landing-marsh-overview.jpg">Marsh overview</a></p></noscript>
+    </section>
+
+    <footer>
+      <a href="bennys-landing-depth-points.csv" download>Download road depths (CSV)</a>
+      <details>
+        <summary>Sources &amp; method</summary>
+        <p>The closest USGS gauge with an event record was Great Channel at Stone Harbor. Its provisional six-minute readings reached <strong>5.78 ft NAVD88</strong> at 9:36 and 9:42 a.m. EDT on September 26. The storm window was September 23–29. The time shown is the gauge crest. Timing and water levels can differ in Jenkins Sound.</p>
+        <p>Estimated depth subtracts 2019 USGS 1-meter lidar ground elevation from that crest where lower terrain connects to mapped tidal water. The road maximum used 3×3-cell median elevations sampled about every 3 feet along the NJ road centerline. Point distances start at Bayberry Drive. At the landing, the mapped pavement and lidar resolve the road through a generalized wetland shoreline.</p>
+        <p>The road map covers 400 feet on either side of Benny’s Landing Road. The overview covers the marsh from Benny’s Landing Road south to North Wildwood Boulevard (NJ 147), with a 400-foot buffer around the mapped perimeter. Existing water, mapped bridge decks and cells with missing lidar have no depth estimates. The estimate assumes a level water surface and excludes local effects from rainfall runoff, wind and waves.</p>
+        <p class="sources"><a href="https://waterdata.usgs.gov/monitoring-location/USGS-01411360/">USGS gauge</a> <a href="https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?monitoring_location_id=USGS-01411360&amp;parameter_code=72279&amp;datetime=2026-09-26T11%3A00%3A00Z%2F2026-09-26T16%3A00%3A00Z&amp;limit=1000&amp;f=json">Crest readings</a> <a href="https://www.sciencebase.gov/catalog/item/606d079fd34e670a7d5d6eaa">USGS 3DEP lidar</a> <a href="https://www.nj.gov/njgin/edata/roads/">NJ road centerlines</a> <a href="https://www.nj.gov/njgin/edata/imagery/">NJ imagery</a> <a href="https://www.fws.gov/program/national-wetlands-inventory/wetlands-data">USFWS wetlands</a></p>
+      </details>
+    </footer>
+  </main>
+</body>
+</html>
